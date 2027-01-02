@@ -1,0 +1,21 @@
+{
+ "name": "Malen nach Zahlen",
+ "short_name": "Malen",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#e9ecf1",
+ "theme_color": "#1c2a3a",
+ "icons": [
+  {
+   "src": "symbol-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "symbol-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}

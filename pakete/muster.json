@@ -1,0 +1,8 @@
+{"format":1,
+"id":"muster",
+"kategorien":[
+ {"id":"muster","titel":"Muster","klappbar":false,"reihe":5,"bilder":["031"]}
+],
+"bilder":[
+ {"id":"031","titel":"Mosaik","w":1000,"h":1850,"felder":302,"farben":24,"schwierigkeit":378,"kennung":"934735a04c"}
+]}

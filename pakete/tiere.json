@@ -1,0 +1,8 @@
+{"format":1,
+"id":"tiere",
+"kategorien":[
+ {"id":"tiere","titel":"Tiere","klappbar":false,"reihe":3,"bilder":["017"]}
+],
+"bilder":[
+ {"id":"017","titel":"Dackel im Herbst","w":1000,"h":1400,"felder":703,"farben":29,"schwierigkeit":837,"kennung":"c94037464e"}
+]}

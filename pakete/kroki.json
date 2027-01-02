@@ -1,0 +1,13 @@
+{"format":1,
+"id":"kroki",
+"kategorien":[
+ {"id":"kroki","titel":"Kroki und Freunde","klappbar":false,"reihe":2,"bilder":["012","011","014","013","035","034"]}
+],
+"bilder":[
+ {"id":"012","titel":"Am Strand mit Schwimmring","w":1000,"h":1400,"felder":818,"farben":35,"schwierigkeit":1044,"kennung":"fd36d8dbfb"},
+ {"id":"011","titel":"Picknick auf der Wiese","w":1000,"h":1400,"felder":860,"farben":40,"schwierigkeit":1054,"kennung":"de1cd703ff"},
+ {"id":"014","titel":"Gute Nacht unterm Sternenhimmel","w":1000,"h":1400,"felder":850,"farben":36,"schwierigkeit":1068,"kennung":"489efda7cc"},
+ {"id":"013","titel":"Geburtstag mit Torte","w":1000,"h":1400,"felder":884,"farben":31,"schwierigkeit":1071,"kennung":"84fdd87c04"},
+ {"id":"035","titel":"Kroki im Insider-Look","w":1000,"h":1400,"felder":878,"farben":36,"schwierigkeit":1103,"kennung":"eae9ff8fdd"},
+ {"id":"034","titel":"Drei Plüschtiere","w":1000,"h":1432,"felder":852,"farben":35,"schwierigkeit":1242,"kennung":"37fad07171"}
+]}

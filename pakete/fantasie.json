@@ -1,0 +1,9 @@
+{"format":1,
+"id":"fantasie",
+"kategorien":[
+ {"id":"fantasie","titel":"Fantasie und Weltall","klappbar":false,"reihe":4,"bilder":["032","033"]}
+],
+"bilder":[
+ {"id":"032","titel":"Galaxie","w":1000,"h":617,"felder":662,"farben":22,"schwierigkeit":790,"kennung":"6ffd1c2808"},
+ {"id":"033","titel":"Sushi-Katzen","w":1000,"h":1139,"felder":901,"farben":39,"schwierigkeit":1313,"kennung":"40838a9cea"}
+]}

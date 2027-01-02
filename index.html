@@ -1,0 +1,1868 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Malen nach Zahlen</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#1c2a3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Malen">
+<meta name="claude:search" content="Ein Malen-nach-Zahlen-Spiel als Prototyp. Ein Foto ist in nummerierte Felder zerlegt, die man am Handy antippt und mit der passenden Farbe aus einer Palette ausmalt. Das Bild lässt sich mit zwei Fingern zoomen und verschieben, ein Balken zeigt den Fortschritt. Auch bekannt als Paint by Numbers oder Color by Number.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: ruhige, kühle Fläche, damit das Bild die Farbe liefert. Oben Fortschritt, Mitte Bild, unten Palette. */
+:root{--bg:#e9ecf1;--panel:#fff;--ink:#1c2230;--muted:#667085;--line:#d5dae3;--acc:#12a07c;--warn:#e5484d;
+  --display:"Fredoka",ui-rounded,"Segoe UI",system-ui,sans-serif;--body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12151a;--panel:#1c2027;--ink:#eef1f5;--muted:#98a2b3;--line:#2c323c;--acc:#35c79c;--warn:#ff6369}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12151a;--panel:#1c2027;--ink:#eef1f5;--muted:#98a2b3;--line:#2c323c;--acc:#35c79c;--warn:#ff6369}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.35 var(--body);display:flex;flex-direction:column;overflow:hidden;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Seiten: genau eine ist sichtbar (Hauptseite und Museum stehen in src/seiten.css) */
+#seiteMalen{flex:1;min-height:0;display:flex;flex-direction:column}
+#seiteMalen[hidden]{display:none}
+/* Hinweis ueber der ganzen Seite */
+#meldung{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:40;max-width:420px;margin:0 auto;
+  display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:16px;background:var(--ink);color:var(--panel);box-shadow:0 8px 30px rgb(0 0 0/.3)}
+#meldung[hidden]{display:none}
+#meldung span{flex:1}
+#meldung button{flex:none;min-height:40px;padding:8px 16px;border:0;border-radius:99px;background:var(--panel);color:var(--ink);font-weight:600}
+#meldung button[hidden]{display:none}
+</style>
+<link rel="stylesheet" href="src/seiten.css">
+</head>
+<body>
+
+<div id="seiteStart"><p style="padding:16px">Wird geladen …</p></div>
+<div id="seiteMuseum" hidden></div>
+<div id="seiteMalen" hidden>
+
+<style>
+.top{background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px 10px;display:flex;flex-direction:column;gap:8px}
+.top .row{display:flex;align-items:center;gap:8px;min-width:0}
+.top h1{font:600 19px/1.1 var(--display);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tag{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:2px 8px;flex:none}
+#zurueckBtn{flex:none;width:32px;height:40px;margin-left:-6px;padding:0;border:0;background:none;display:grid;place-items:center}
+#zurueckBtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.ghost{margin-left:auto;flex:none;background:none;border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:13px;color:var(--muted)}
+@property --lp{syntax:'<number>';inherits:false;initial-value:0}
+#levelBtn{position:relative;flex:none;width:40px;height:40px;padding:3px;border:0;border-radius:50%;
+  background:conic-gradient(var(--acc) calc(var(--lp,0)*1%),var(--line) 0);transition:--lp .4s ease}
+/* Gewonnene EP haengen kurz unten am Level-Kreis */
+#epPlus{position:absolute;left:50%;top:29px;translate:-50% 0;z-index:1;padding:0 6px;border-radius:99px;background:var(--ink);color:var(--panel);
+  font:600 12px/17px var(--display);font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s}
+#epPlus.an{opacity:1}
+#epPlus.bonus{background:#ffd75e;color:#1c2230}
+#epPlus.gold{background:linear-gradient(#ffe88a,#f5a623);color:#3d2600;box-shadow:0 0 10px 2px #ffb703}
+.topfmuenze{position:fixed;z-index:5;width:18px;height:18px;margin:-9px;border:2px solid #fff;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,#ffe88a 35%,#e08e00 40%,#ffc83d 55%);box-shadow:0 1px 4px rgb(0 0 0/.35)}
+#levelBtn span{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:var(--panel);font:600 16px var(--display);font-variant-numeric:tabular-nums}
+#tonBtn{width:32px;height:32px;padding:0;display:grid;place-items:center}
+#tonBtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tonBtn .stumm,#tonBtn.aus .laut{display:none}
+#tonBtn.aus .stumm{display:inline}
+.prog{display:flex;align-items:center;gap:10px;position:relative}
+.bar{flex:1;height:10px;border-radius:99px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--acc);transition:width .25s ease}
+.prog output{font:600 14px var(--display);font-variant-numeric:tabular-nums;min-width:9.5em;text-align:right;color:var(--muted)}
+.prog output b{color:var(--ink);font-weight:600}
+/* Etappe: kleine Punkte an der Spitze des Balkens und die Muenzen daneben. Alles ist unsichtbar, bis es kurz aufglimmt */
+#funkeln{position:absolute;top:50%;width:0;height:0;z-index:1;pointer-events:none}
+#funkeln i{position:absolute;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;box-shadow:0 0 5px 2px #ffc83d;opacity:0}
+#funkeln b{position:absolute;left:14px;top:-9px;display:flex;align-items:center;gap:4px;padding:0 7px;border-radius:99px;
+  background:var(--ink);color:var(--panel);font:600 12px/18px var(--display);font-variant-numeric:tabular-nums;white-space:nowrap;opacity:0}
+#funkeln.links b{left:auto;right:14px}
+#funkeln b::after{content:"";width:11px;height:11px;border-radius:50%;background:radial-gradient(circle,#ffe88a 35%,#e08e00 40%,#ffc83d 55%)}
+</style>
+<header class="top">
+  <div class="row">
+    <button id="zurueckBtn" type="button" aria-label="Zurück zur Hauptseite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button id="levelBtn" type="button" aria-haspopup="dialog" aria-controls="uebersicht"><span>1</span><b id="epPlus" aria-hidden="true"></b></button>
+    <h1 id="titel">Malen nach Zahlen</h1>
+    <button class="ghost" id="tonBtn" type="button" aria-label="Ton aus">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="laut" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="stumm" d="m16.5 9.5 5 5m0-5-5 5"/></svg>
+    </button>
+  </div>
+  <div class="prog" aria-label="Fortschritt">
+    <div class="bar"><i id="barFill"></i></div>
+    <output id="pct"><b>0 %</b></output>
+    <div id="funkeln" role="status"></div>
+  </div>
+</header>
+
+<style>
+#stage{position:relative;flex:1;min-height:0;touch-action:none;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ov{pointer-events:none}
+.fab{position:absolute;right:12px;bottom:12px;display:flex;gap:8px}
+.fab[hidden]{display:none}
+.fab button{background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:9px 14px;font-size:14px;font-weight:600;box-shadow:0 2px 8px rgb(0 0 0/.12)}
+.fab button.main{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#pfeil{position:absolute;left:-22px;top:-22px;width:44px;height:44px;padding:0;border-radius:50%;background:var(--panel);
+  border:3px solid var(--c);box-shadow:0 2px 10px rgb(0 0 0/.25);display:grid;place-items:center}
+#pfeil[hidden]{display:none}
+#pfeil svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#toast{position:absolute;left:50%;top:12px;transform:translate(-50%,-8px);max-width:calc(100% - 32px);background:var(--ink);color:var(--panel);
+  padding:8px 14px;border-radius:12px;font-size:14px;text-align:center;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#done{position:absolute;left:12px;right:12px;top:12px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;
+  box-shadow:0 8px 30px rgb(0 0 0/.18);display:flex;flex-direction:column;gap:10px}
+#done[hidden]{display:none}
+#done h2{font:600 20px var(--display);margin:0}
+#done p{margin:0;color:var(--muted)}
+#done .row{display:flex;gap:8px;flex-wrap:wrap}
+#done button{border-radius:99px;padding:9px 14px;font-weight:600;border:1px solid var(--line);background:none}
+#done button.main{background:var(--acc);border-color:var(--acc);color:#fff}
+#msg{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--muted)}
+#msg[hidden]{display:none}
+/* Power-ups: Sie wandern allein per CSS, das Spiel rechnet dabei nichts. Alle gleich gross, je Art ein Bildchen */
+#powerup{position:absolute;left:0;top:0;width:64px;height:64px;padding:0;border:0;border-radius:50%;background:none;
+  animation:wandern var(--dauer) linear forwards}
+#powerup[hidden]{display:none}
+#powerup>*{display:none;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 4px rgb(0 0 0/.4))}
+#powerup>.an{display:block;animation:schweben .9s ease-in-out infinite alternate}
+#powerup>.an[data-art="gluehwuermchen"]{animation:taumeln 2.3s ease-in-out infinite}
+#powerup>.an[data-art="kroki"]{animation:wackeln .45s ease-in-out infinite alternate}
+#powerup[data-art="kroki"]{background:radial-gradient(closest-side,#7bd11f 35%,rgb(123 209 31/0))}
+#powerup>img{object-fit:contain;filter:drop-shadow(2px 0 #fff) drop-shadow(-2px 0 #fff) drop-shadow(0 2px #fff) drop-shadow(0 -2px #fff)}
+#powerup .funke{fill:#ffb703;stroke:#fff;stroke-width:.8;transform-box:fill-box;transform-origin:center;animation:funkeln .8s ease-in-out infinite alternate}
+#powerup .fluegel{transform-box:fill-box;transform-origin:50% 100%;animation:flattern .13s ease-in-out infinite alternate}
+#powerup .farbe{fill:var(--farbe)}
+#powerup .tropfen{animation:tropfen .9s ease-in infinite}
+@keyframes wandern{from{transform:translate(var(--x0),var(--y0))}to{transform:translate(var(--x1),var(--y1))}}
+@keyframes schweben{from{transform:translateY(-7px) rotate(-10deg)}to{transform:translateY(7px) rotate(10deg)}}
+@keyframes funkeln{from{opacity:.1;transform:scale(.4)}to{opacity:1;transform:scale(1.15)}}
+@keyframes taumeln{0%,100%{transform:translate(0,0) rotate(0)}18%{transform:translate(9px,-11px) rotate(16deg)}
+  37%{transform:translate(-4px,-3px) rotate(-9deg)}55%{transform:translate(-11px,9px) rotate(-18deg)}78%{transform:translate(6px,6px) rotate(11deg)}}
+@keyframes wackeln{from{transform:translateY(-3px) rotate(-11deg)}to{transform:translateY(3px) rotate(11deg)}}
+@keyframes flattern{from{transform:scaleY(1)}to{transform:scaleY(.55)}}
+@keyframes tropfen{0%{transform:translateY(-3px);opacity:0}25%{opacity:1}100%{transform:translateY(13px);opacity:0}}
+@media (prefers-reduced-motion:reduce){#powerup{left:auto;right:12px;top:64px}}
+/* Leuchten am Rand in der Farbe des Power-ups und Restzeit, solange eines wirkt */
+#glimm,#zeit{position:absolute;pointer-events:none;opacity:0;transition:opacity .35s}
+#glimm.an,#zeit.an{opacity:1}
+#glimm{inset:0}
+#glimm::before{content:"";position:absolute;inset:0;
+  box-shadow:inset 0 0 10px 4px var(--g1,#ffc83d),inset 0 0 28px 10px var(--g2,#ff4fa8),inset 0 0 60px 16px var(--g3,rgb(124 77 255/.6))}
+#glimm.an::before{animation:puls .55s ease-in-out infinite alternate}
+#glimm.ende::before{opacity:.45;animation:blinken .2s ease-in-out infinite alternate}
+@keyframes puls{from{opacity:.6}to{opacity:1}}
+@keyframes blinken{from{opacity:.1}to{opacity:.9}}
+#zeit{left:12px;right:12px;top:4px;height:7px;border-radius:99px;background:#fff;box-shadow:0 1px 4px rgb(0 0 0/.25);overflow:hidden}
+#zeit i{display:block;height:100%;background:linear-gradient(90deg,var(--b1,#ff4fa8),var(--b2,#7c4dff));transform-origin:left}
+/* Gluehwuermchen: der Schein liegt auf einer eigenen Flaeche und atmet per CSS, je Bild wird nichts neu gerechnet */
+#schein{pointer-events:none;transform-origin:0 0}
+#stage #schein.an{animation:gluehatmen var(--atem) ease-in-out infinite alternate}
+@keyframes gluehatmen{from{opacity:.5}to{opacity:1}}
+/* Farbeimer: kippt beim Antippen ganz aus */
+#guss{position:absolute;left:0;top:0;width:64px;height:64px;margin:-32px;overflow:visible;pointer-events:none;opacity:0}
+#guss .farbe{fill:var(--farbe)}
+/* Kroki von oben, der Kopf zeigt nach links. Gedreht wird um den Kopf, er sitzt auf dem Feld */
+#krokiLauf{position:absolute;left:0;top:0;width:92px;height:40px;margin:-20px 0 0 -13px;transform-origin:14% 50%;pointer-events:none;
+  filter:drop-shadow(1.5px 0 #fff) drop-shadow(-1.5px 0 #fff) drop-shadow(0 3px 3px rgb(0 0 0/.35))}
+#krokiLauf[hidden]{display:none}
+/* Belohnungen: Serie und Level-Aufstieg. Alles liegt ueber dem Bild und laesst Beruehrungen durch */
+#serie,#levelauf{position:absolute;pointer-events:none}
+#serie{left:10px;top:16px;padding:4px 12px;border:1px solid var(--line);border-radius:99px;background:var(--panel);
+  box-shadow:0 2px 8px rgb(0 0 0/.15);font:600 14px var(--display);font-variant-numeric:tabular-nums;transform-origin:left center}
+#serie[hidden]{display:none}
+#serie:not([hidden])~#toast{top:52px}
+#levelauf{left:0;right:0;top:30%;display:flex;justify-content:center}
+#levelauf[hidden]{display:none}
+#levelauf .banner{position:relative;max-width:calc(100% - 24px);padding:12px 30px;border-radius:36px;color:#fff;text-align:center;font:600 28px var(--display);opacity:0;
+  background:linear-gradient(100deg,#ff4fa8,#7c4dff);border:3px solid #fff;box-shadow:0 8px 30px rgb(124 77 255/.5)}
+#levelauf small{display:block;font-size:17px;line-height:1.3}
+#levelauf i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4px;border-radius:50%;opacity:0}
+/* Die Zeile zum Foto: ein ruhiges Band unten, laesst alle Beruehrungen durch */
+#moment{position:absolute;left:12px;right:12px;bottom:12px;max-width:460px;margin:0 auto;padding:10px 16px;border-radius:14px;
+  background:rgb(16 20 28/.74);color:#fff;text-align:center;overflow-wrap:anywhere;pointer-events:none;
+  opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
+#moment.an{opacity:1;visibility:visible;transition:opacity .9s .4s,visibility .9s .4s}
+/* Karte fuer ein neues Achievement */
+#erfolg{position:absolute;left:12px;right:12px;bottom:66px;max-width:330px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:10px 16px;
+  border:2px solid #ffb703;border-radius:16px;background:var(--panel);box-shadow:0 8px 30px rgb(0 0 0/.22);pointer-events:none;
+  opacity:0;visibility:hidden;translate:0 14px;transition:opacity .25s,translate .25s,visibility .25s}
+#erfolg.an{opacity:1;visibility:visible;translate:0 0}
+#erfolg i,#uebListe i{flex:none;font-style:normal;font-size:26px;line-height:1;color:#f0a500}
+#erfolg b{display:block;font:600 17px var(--display)}
+#erfolg span{display:block;font-size:13px;color:var(--muted)}
+/* Uebersicht ueber der Buehne */
+#uebersicht{position:absolute;inset:0;z-index:2;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;background:var(--bg);padding:14px 16px 20px}
+#uebersicht[hidden]{display:none}
+/* von der Hauptseite aus geoeffnet: ueber den ganzen Bildschirm */
+#uebersicht.frei{position:fixed;z-index:20;padding-inline:max(16px,calc(50% - 246px))}
+#uebersicht #uebMuseum{display:block;width:100%;min-height:48px;margin:0 0 16px;font-family:var(--display);font-size:16px}
+#uebersicht .kopf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+#uebersicht h2{font:600 26px var(--display);margin:0}
+#uebersicht button{min-height:40px;padding:8px 16px;border:1px solid var(--line);border-radius:99px;background:var(--panel);font-weight:600}
+#uebersicht .bar{height:12px}
+#uebersicht p{margin:6px 0 14px;color:var(--muted)}
+#uebersicht dl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px}
+#uebersicht dl div{display:flex;flex-direction:column-reverse;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+#uebersicht dt{font-size:13px;color:var(--muted)}
+#uebersicht dd{margin:0;font:600 22px var(--display);font-variant-numeric:tabular-nums}
+#uebersicht h3{font:600 17px var(--display);margin:0 0 8px}
+#uebListe{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-direction:column;gap:12px}
+#uebListe ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#uebListe .gruppe{cursor:pointer}
+#uebListe .gruppenkopf{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:40px;padding:0 4px;
+  border:0;background:none;font:600 15px var(--display)}
+#uebListe .gruppenkopf span{display:flex;align-items:center;gap:8px;color:var(--muted);font:13px var(--body);font-variant-numeric:tabular-nums}
+#uebListe .gruppenkopf span::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+#uebListe .gruppenkopf[aria-expanded="true"] span::after{transform:translateY(2px) rotate(225deg)}
+#uebListe ul li{display:flex;align-items:center;gap:12px;padding:9px 12px;border:2px solid #ffb703;border-radius:14px;background:var(--panel)}
+#uebListe ul li[hidden]{display:none}
+#uebListe li.offen{border:2px solid var(--line);background:none;color:var(--muted)}
+#uebListe li.offen.oben{background:var(--panel);color:var(--ink)}
+#uebListe li.offen>i{color:var(--muted);opacity:.6}
+#uebListe div{flex:1;min-width:0}
+#uebListe b{display:block;font:600 15px var(--display)}
+#uebListe div span{display:block;font-size:13px;color:var(--muted)}
+#uebListe .bar{height:8px;margin:6px 0 3px}
+#uebListe time{flex:none;font-size:12px;color:var(--muted)}
+#uebersicht p#uebRang{margin:-4px 0 12px}
+#uebRang b{display:block;color:var(--ink);font:600 19px var(--display)}
+#uebRang span{display:block;font-size:13px}
+#uebersicht #resetBtn{margin:0;color:var(--muted)}
+#uebersicht #resetBtn.arm{color:#fff;background:var(--warn);border-color:var(--warn)}
+</style>
+<main id="stage">
+  <canvas id="cv" aria-label="Bild zum Ausmalen"></canvas>
+  <canvas id="schein"></canvas>
+  <canvas id="ov"></canvas>
+  <div id="glimm"></div>
+  <div id="msg">Bild wird geladen …</div>
+  <button id="powerup" type="button" hidden>
+    <svg data-art="stern" viewBox="-32 -32 64 64" aria-hidden="true">
+      <defs>
+        <radialGradient id="sternHof"><stop offset=".25" stop-color="#ff4fa8" stop-opacity=".75"/><stop offset="1" stop-color="#7c4dff" stop-opacity="0"/></radialGradient>
+        <radialGradient id="sternKern" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="26"><stop offset=".1" stop-color="#fff"/><stop offset=".4" stop-color="#7ff0ff"/><stop offset=".75" stop-color="#7c4dff"/><stop offset="1" stop-color="#e0339a"/></radialGradient>
+      </defs>
+      <circle r="32" fill="url(#sternHof)"/>
+      <path fill="url(#sternKern)" stroke="#fff" stroke-width="2" stroke-linejoin="round" d="M0-29 3.4-8.2 13-13 8.2-3.4 29 0 8.2 3.4 13 13 3.4 8.2 0 29-3.4 8.2-13 13-8.2 3.4-29 0-8.2-3.4-13-13-3.4-8.2z"/>
+      <path class="funke" d="m21-27 1.8 5.2 5.2 1.8-5.2 1.8-1.8 5.2-1.8-5.2-5.2-1.8 5.2-1.8z"/>
+      <path class="funke" style="animation-delay:-.5s" d="m-23 13 1.4 4.1 4.1 1.4-4.1 1.4-1.4 4.1-1.4-4.1-4.1-1.4 4.1-1.4z"/>
+      <path class="funke" style="animation-delay:-.25s" d="m-19-24 1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>
+    </svg>
+    <svg data-art="gluehwuermchen" viewBox="-32 -32 64 64" aria-hidden="true">
+      <defs>
+        <radialGradient id="gwHof"><stop offset=".2" stop-color="#ffd21f" stop-opacity=".9"/><stop offset="1" stop-color="#ffb000" stop-opacity="0"/></radialGradient>
+        <radialGradient id="gwLicht"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff27a"/><stop offset="1" stop-color="#ffa800"/></radialGradient>
+      </defs>
+      <circle cy="5" r="29" fill="url(#gwHof)"/>
+      <g fill="#dff4ff" fill-opacity=".9" stroke="#5f8fb8" stroke-width="1.2">
+        <path class="fluegel" d="M-4-4C-12-24-28-22-27-12S-14 0-4-4z"/>
+        <path class="fluegel" d="M4-4C12-24 28-22 27-12S14 0 4-4z"/>
+      </g>
+      <path d="M-3-14q-2-9-9-10M3-14q2-9 9-10" fill="none" stroke="#5a3a1e" stroke-width="2" stroke-linecap="round"/>
+      <circle cy="8" r="14" fill="url(#gwLicht)" stroke="#fff" stroke-width="2.5"/>
+      <circle cy="-9" r="8" fill="#5a3a1e" stroke="#fff" stroke-width="2"/>
+      <circle cx="-3" cy="-10" r="1.7" fill="#fff"/><circle cx="3" cy="-10" r="1.7" fill="#fff"/>
+    </svg>
+    <svg data-art="eimer" viewBox="-32 -32 64 64" aria-hidden="true">
+      <defs>
+        <radialGradient id="eimerHof"><stop offset=".3" stop-color="#22c9f0" stop-opacity=".8"/><stop offset="1" stop-color="#22c9f0" stop-opacity="0"/></radialGradient>
+        <linearGradient id="eimerBlech" x1="0" x2="1"><stop offset="0" stop-color="#9fb2c8"/><stop offset=".4" stop-color="#f4f8fc"/><stop offset="1" stop-color="#7d90a8"/></linearGradient>
+      </defs>
+      <circle r="32" fill="url(#eimerHof)"/>
+      <g transform="translate(3 -2) rotate(-38)">
+        <path d="M-17-10C-17-32 17-32 17-10" fill="none" stroke="#fff" stroke-width="5"/>
+        <path d="M-17-10C-17-32 17-32 17-10" fill="none" stroke="#56657a" stroke-width="2"/>
+        <path d="M-18-9-13 17Q0 23 13 17L18-9z" fill="url(#eimerBlech)" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+        <ellipse cy="-9" rx="18" ry="7" class="farbe" stroke="#fff" stroke-width="2.5"/>
+        <path d="M-18-9q-2 6 2 12 3 3 4-1l1-5z" class="farbe" stroke="#fff" stroke-width="1.5"/>
+      </g>
+      <path class="tropfen farbe" stroke="#fff" stroke-width="1.5" d="M-21 5q-6 9 0 11t0-11z"/>
+      <path class="tropfen farbe" style="animation-delay:-.45s" stroke="#fff" stroke-width="1.5" d="M-14 15q-4 6 0 8t0-8z"/>
+    </svg>
+    <img data-art="kroki" alt="">
+    <svg data-art="goldtopf" viewBox="-32 -32 64 64" aria-hidden="true">
+      <defs>
+        <radialGradient id="topfHof"><stop offset=".35" stop-color="#ffc83d" stop-opacity=".9"/><stop offset="1" stop-color="#ffb703" stop-opacity="0"/></radialGradient>
+        <radialGradient id="topfBauch" cx=".32" cy=".28" r=".8"><stop offset="0" stop-color="#8b7f99"/><stop offset=".4" stop-color="#453a52"/><stop offset="1" stop-color="#1d1726"/></radialGradient>
+      </defs>
+      <circle r="32" fill="url(#topfHof)"/>
+      <path d="M-17-6C-31 6-24 25-9 26H9C24 25 31 6 17-6z" fill="url(#topfBauch)" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+      <g fill="#ffc83d" stroke="#fff" stroke-width="1.5">
+        <circle cx="-10" cy="-11" r="7.5"/><circle cx="11" cy="-11" r="7.5"/><circle cx="0" cy="-17" r="8.5"/><circle cx="-1" cy="-8" r="7"/>
+      </g>
+      <g fill="none" stroke="#e08e00" stroke-width="1.5"><circle cx="-10" cy="-11" r="4"/><circle cx="11" cy="-11" r="4"/><circle cx="0" cy="-17" r="4.5"/></g>
+      <rect x="-21" y="-9" width="42" height="9" rx="4.5" fill="#453a52" stroke="#fff" stroke-width="2.5"/>
+      <path class="funke" d="m20-26 1.6 4.4 4.4 1.6-4.4 1.6-1.6 4.4-1.6-4.4-4.4-1.6 4.4-1.6z"/>
+      <path class="funke" style="animation-delay:-.4s" d="m-21-24 1.2 3.3 3.3 1.2-3.3 1.2-1.2 3.3-1.2-3.3-3.3-1.2 3.3-1.2z"/>
+    </svg>
+  </button>
+  <svg id="guss" viewBox="-32 -32 64 64" aria-hidden="true">
+    <path d="M-18-9-13 17Q0 23 13 17L18-9z" fill="#c3d0df" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+    <ellipse cy="-9" rx="18" ry="7" class="farbe" stroke="#fff" stroke-width="2.5"/>
+  </svg>
+  <img id="krokiLauf" alt="" hidden>
+  <button id="pfeil" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+  <div class="fab">
+    <button id="fitBtn" type="button">Ganzes Bild</button>
+    <button id="findBtn" class="main" type="button">Feld finden</button>
+  </div>
+  <div id="zeit"><i></i></div>
+  <div id="serie" hidden></div>
+  <div id="toast" role="status"></div>
+  <div id="levelauf" role="status" hidden><div class="banner"><b></b></div></div>
+  <p id="moment" role="status"></p>
+  <div id="erfolg" role="status"><i aria-hidden="true">★</i><div><b></b><span></span></div></div>
+  <section id="done" hidden>
+    <h2>Geschafft!</h2>
+    <p id="doneTxt"></p>
+    <div class="row">
+      <button class="main" id="photoBtn" type="button">Gemälde ansehen</button>
+      <button id="weiterBtn" type="button">Zu den Bildern</button>
+    </div>
+  </section>
+  <section id="uebersicht" role="dialog" aria-labelledby="uebTitel" hidden>
+    <div class="kopf"><h2 id="uebTitel">Level 1</h2><button id="uebZu" type="button">Schließen</button></div>
+    <p id="uebRang"><b></b><span></span></p>
+    <div class="bar"><i id="uebBar"></i></div>
+    <p id="uebEp"></p>
+    <dl>
+      <div><dt>Gemalte Felder</dt><dd id="uebFelder">0</dd></div>
+      <div><dt>Längste Serie</dt><dd id="uebSerie">0</dd></div>
+    </dl>
+    <button id="uebMuseum" type="button">Museum</button>
+    <h3 id="uebErfolge">Erfolge</h3>
+    <ul id="uebListe"></ul>
+    <button id="resetBtn" type="button">Bild neu anfangen</button>
+  </section>
+</main>
+
+<style>
+.pal{background:var(--panel);border-top:1px solid var(--line);padding:8px 0 10px;display:flex;flex-direction:column;gap:2px}
+.cur{display:flex;align-items:center;gap:8px;padding:0 16px;font-size:13px;color:var(--muted);min-height:20px}
+.cur i{width:14px;height:14px;border-radius:50%;border:1px solid var(--line);flex:none}
+.cur b{color:var(--ink);font-weight:600}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:8px 16px 2px;scrollbar-width:none;touch-action:pan-x;scroll-padding:0 16px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;gap:2px;width:50px}
+.chip .ring{width:46px;height:46px;border-radius:50%;padding:3px;background:conic-gradient(var(--acc) calc(var(--p,0)*1%),var(--line) 0);transition:transform .15s}
+.chip .dot{width:100%;height:100%;border-radius:50%;background:var(--c);color:var(--t);display:grid;place-items:center;
+  font:600 16px var(--display);border:2px solid var(--panel)}
+.chip small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chip[aria-pressed="true"] .ring{transform:scale(1.13);background:conic-gradient(var(--ink) calc(var(--p,0)*1%),var(--ink) 0);box-shadow:0 3px 10px rgb(0 0 0/.25)}
+.chip[aria-pressed="true"] small{color:var(--ink);font-weight:700}
+.chip.fin{opacity:.38}
+</style>
+<footer class="pal">
+  <div class="cur"><i id="curDot"></i><span id="curTxt"></span></div>
+  <div class="chips" id="chips" aria-label="Farbpalette"></div>
+</footer>
+</div>
+
+<div id="meldung" role="alert" hidden><span></span><button type="button">OK</button></div>
+
+<script type="module">
+import * as ton from './src/ton.js';
+import {
+  POWERUPS, STERN, GLUEHWUERMCHEN, EIMER, KROKI_MALT, GOLDTOPF, GESCHENKT, POWERUP_HINWEISE, SERIE, ANZEIGE, ACHIEVEMENTS, RAND, MELDUNGEN,
+  LEVEL_TEXTE, FUNKELN, ALLES_GESCHAFFT, VORSCHAUBILD
+} from './src/werte.js';
+import { randFarbe, losePowerup, topfMuenzen, topfFeld, gruppiereErfolge } from './src/regeln.js';
+import { erzeugeSpielstand } from './src/spielstand.js';
+import { json, url } from './src/dateien.js';
+import { zeigeHauptseite } from './src/hauptseite.js';
+import { zeigeMuseum } from './src/museum.js';
+import { baueUebertragen } from './src/bausteine.js';
+
+const $ = id => document.getElementById(id);
+const stage = $('stage'), cv = $('cv'), ov = $('ov');
+const ctx = cv.getContext('2d'), octx = ov.getContext('2d');
+const hctx = document.createElement('canvas').getContext('2d');   // nur fuer Treffer-Pruefung
+const PAPER = '#ffffff', LINE = '#8b929e', NUM = '#3a4150', NUM_HL = '#10141c';
+const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const wenigBewegung = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Alles zum offenen Bild. Ohne offenes Bild ist D null, schliesseBild() setzt alles zurueck.
+let D = null, R = [], PAL = [], RANDTON = [], W = 0, H = 0, N = 0, bildId = null, kennung = '';
+let filled = new Uint8Array(0), sel = 0, count = 0, total = [], doneC = [], order = [];
+let s = 1, tx = 0, ty = 0, sFit = 1, sMax = 8, cw = 0, ch = 0, dpr = 1;
+let base, bctx, bs = 1, baseDirty = true, hlPattern;
+let photo = null, photoAlpha = 0, photoTarget = 0;
+let spielstand, hauptseite, museum;  // Profil ueber alle Bilder, die Seite, von der aus man sie oeffnet, und das Museum
+let uebertragen;             // Abschnitt in der Uebersicht: Spielstand auf ein anderes Geraet mitnehmen
+let lauf = 0;                // zaehlt das Schliessen, damit ein spaet geladenes Bild nicht mehr erscheint
+let wahlArt = 'palette';     // wie die gewaehlte Farbe gewaehlt wurde: 'palette' oder 'druck'
+
+// Zeitgeber, die zum offenen Bild gehoeren: Beim Schliessen bleibt keiner uebrig
+const zeitgeber = new Set();
+function spaeter(fn, ms) {
+  const t = setTimeout(() => { zeitgeber.delete(t); fn(); }, ms);
+  zeitgeber.add(t);
+  return t;
+}
+function stoppe(t) { clearTimeout(t); zeitgeber.delete(t); }
+
+/* ---------- Daten ---------- */
+function buildPath(str) {
+  const path = new Path2D(), RAD = 0.9;
+  for (const cs of str.split(';')) {
+    if (!cs) continue;
+    const a = cs.split(','), n = a.length >> 1;
+    if (n < 3) continue;
+    const xs = new Float32Array(n), ys = new Float32Array(n);
+    let x = 0, y = 0;
+    for (let k = 0; k < n; k++) { x += +a[2 * k]; y += +a[2 * k + 1]; xs[k] = x / 2; ys[k] = y / 2; }
+    for (let k = 0; k < n; k++) {   // Ecken leicht runden; symmetrisch, damit Nachbarfelder dieselbe Kante zeichnen
+      const p = (k + n - 1) % n, q = (k + 1) % n;
+      const dx1 = xs[p] - xs[k], dy1 = ys[p] - ys[k], t1 = Math.min(.5, RAD / Math.hypot(dx1, dy1));
+      const dx2 = xs[q] - xs[k], dy2 = ys[q] - ys[k], t2 = Math.min(.5, RAD / Math.hypot(dx2, dy2));
+      const ax = xs[k] + dx1 * t1, ay = ys[k] + dy1 * t1;
+      if (k === 0) path.moveTo(ax, ay); else path.lineTo(ax, ay);
+      path.quadraticCurveTo(xs[k], ys[k], xs[k] + dx2 * t2, ys[k] + dy2 * t2);
+    }
+    path.closePath();
+  }
+  return path;
+}
+const lum = hex => { const v = parseInt(hex.slice(1), 16); return (.299 * (v >> 16) + .587 * (v >> 8 & 255) + .114 * (v & 255)) / 255; };
+
+/* ---------- Zeichnen ---------- */
+function makePattern() {
+  const t = document.createElement('canvas'); t.width = t.height = 12;
+  const c = t.getContext('2d');
+  c.fillStyle = '#e3e6ec'; c.fillRect(0, 0, 12, 12);
+  c.fillStyle = '#c3c8d2'; c.fillRect(0, 0, 6, 6); c.fillRect(6, 6, 6, 6);
+  hlPattern = ctx.createPattern(t, 'repeat');
+}
+// Schriftgroesse der Zahl in Geraete-Pixeln, 0 wenn das Feld dafuer zu klein ist
+function zahlGroesse(r, S, css) {
+  const px = r.r * (r.c < 9 ? 1.25 : 1) * S / css;
+  return px < 6 ? 0 : Math.round(Math.min(px, 15) * css);
+}
+const zahlSchrift = f => `600 ${f}px system-ui,-apple-system,"Segoe UI",sans-serif`;
+// Malt den aktuellen Stand. S = Geraete-Pixel je Bildpixel, css = Geraete-Pixel je CSS-Pixel.
+// nurBlatt: ohne Zahlen und Karos, mit Feldgrenzen fester Breite (fuer das Vorschaubild).
+function paint(c, S, TX, TY, x0, y0, x1, y1, css, nurBlatt = false) {
+  c.setTransform(S, 0, 0, S, TX, TY);
+  c.fillStyle = PAPER; c.fillRect(0, 0, W, H);
+  // Am Bildrand gibt es keinen Nachbarn, der den Fugenstrich zudeckt: abschneiden, sonst steht Farbe ueber
+  c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
+  const vis = [];
+  for (const i of order) { const b = R[i].b; if (b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1) vis.push(i); }
+  // Gemalte Felder: Der breite Strich in der eigenen Farbe deckt die Ritzen an den gerundeten Ecken. Er ragt dabei
+  // auch in die gemalten Nachbarn, deshalb bekommt danach jedes Feld noch einmal genau seine Flaeche.
+  c.lineJoin = 'round'; c.lineWidth = 1.2;
+  let last = -1;
+  for (const i of vis) if (filled[i]) {
+    const r = R[i];
+    if (r.c !== last) { c.fillStyle = c.strokeStyle = PAL[r.c]; last = r.c; }
+    c.fill(r.path, 'evenodd'); c.stroke(r.path);
+  }
+  last = -1;
+  for (const i of vis) if (filled[i]) {
+    const r = R[i];
+    if (r.c !== last) { c.fillStyle = PAL[r.c]; last = r.c; }
+    c.fill(r.path, 'evenodd');
+  }
+  try { hlPattern.setTransform(new DOMMatrix([css / S, 0, 0, css / S, 0, 0])); } catch (e) {}
+  for (const i of vis) if (!filled[i]) { c.fillStyle = !nurBlatt && R[i].c === sel ? hlPattern : PAPER; c.fill(R[i].path, 'evenodd'); }
+  c.strokeStyle = LINE; c.lineWidth = nurBlatt ? VORSCHAUBILD.linie / S : Math.min(1.1, .9 * css / S);
+  for (const i of vis) if (!filled[i]) c.stroke(R[i].path);
+  // Rand der gemalten Felder zuletzt, sonst deckten ihn die offenen Nachbarn zu
+  c.lineWidth = randBreite(S, css);
+  last = -1;
+  for (const i of vis) if (filled[i]) {
+    const r = R[i];
+    if (r.c !== last) { c.strokeStyle = RANDTON[r.c]; last = r.c; }
+    c.stroke(r.path);
+  }
+  c.restore();
+  if (nurBlatt) return;
+  // Zahlen in Geraete-Pixeln, damit sie beim Zoomen scharf bleiben
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  let lastF = 0;
+  for (const i of vis) if (!filled[i]) {
+    const r = R[i], f = zahlGroesse(r, S, css);
+    if (!f) continue;
+    if (f !== lastF) { c.font = zahlSchrift(f); lastF = f; }
+    c.fillStyle = r.c === sel ? NUM_HL : NUM;
+    c.fillText(r.c + 1, r.x * S + TX, r.y * S + TY + f * .04);
+  }
+}
+/* ---------- Vorschaubild ---------- */
+// Das ganze Blatt, wie es gerade ist, klein als JPEG-Daten-Adresse: fuer die Karte auf der Hauptseite
+function vorschauBild() {
+  const S = VORSCHAUBILD.seite / Math.max(W, H), flaeche = document.createElement('canvas');
+  flaeche.width = Math.round(W * S); flaeche.height = Math.round(H * S);
+  const c = flaeche.getContext('2d');
+  c.fillStyle = PAPER; c.fillRect(0, 0, flaeche.width, flaeche.height);   // sonst wuerde ein Rest am Rand im JPEG schwarz
+  paint(c, S, 0, 0, 0, 0, W, H, 1, true);
+  let bild;
+  for (const q of VORSCHAUBILD.qualitaet) {
+    bild = flaeche.toDataURL('image/jpeg', q);
+    if (bild.length <= VORSCHAUBILD.hoechstens) break;
+  }
+  flaeche.width = flaeche.height = 0;   // gibt den Speicher sofort frei (iPhone)
+  return bild;
+}
+// Beim Verlassen: nur, wenn das Bild angefangen ist und es zu diesem Stand noch keines gibt. Der Malstand ist
+// da schon gespeichert. Ein Fehler hier darf nichts anderes aufhalten.
+function legeVorschau() {
+  try {
+    if (!D || !count || count === N || spielstand.vorschau(bildId)) return;
+    spielstand.speichereVorschau(bildId, count, vorschauBild());
+  } catch (e) { console.warn(e); }
+}
+function ensureBase() {
+  if (!baseDirty || !base) return;
+  baseDirty = false;
+  paint(bctx, bs, 0, 0, 0, 0, W, H, 1);
+}
+let fastPending = false, settleT = 0, rafId = 0;
+function invalidate(fast) {
+  if (fast) { fastPending = true; stoppe(settleT); settleT = spaeter(() => { fastPending = false; invalidate(false); }, 140); }
+  if (!rafId) rafId = requestAnimationFrame(render);
+}
+function render() {
+  rafId = 0;
+  if (!D) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (fastPending) {
+    ensureBase();
+    const k = dpr * s / bs;
+    ctx.setTransform(k, 0, 0, k, dpr * tx, dpr * ty);
+    ctx.drawImage(base, 0, 0);
+  } else {
+    paint(ctx, dpr * s, dpr * tx, dpr * ty, -tx / s, -ty / s, (cw - tx) / s, (ch - ty) / s, dpr);
+    pruefePfeil();
+  }
+  maleSchein();
+  krokiStell();
+  drawOverlay();
+}
+
+/* ---------- Effekte ueber dem Bild ---------- */
+let anims = [], ovRaf = 0;
+function addAnim(a) { a.t0 = performance.now(); anims.push(a); if (!ovRaf) ovRaf = requestAnimationFrame(tickOverlay); }
+function tickOverlay() {
+  ovRaf = 0;
+  const now = performance.now();
+  anims = anims.filter(a => now - a.t0 < a.dur);
+  if (photoAlpha !== photoTarget) { photoAlpha += Math.sign(photoTarget - photoAlpha) * .02; if (Math.abs(photoAlpha - photoTarget) < .02) photoAlpha = photoTarget; }
+  drawOverlay();
+  if (anims.length || photoAlpha !== photoTarget) ovRaf = requestAnimationFrame(tickOverlay);
+}
+function drawOverlay() {
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  octx.clearRect(0, 0, ov.width, ov.height);
+  const S = dpr * s, now = performance.now();
+  if (photoAlpha > 0 && photo) {
+    octx.setTransform(S, 0, 0, S, dpr * tx, dpr * ty);
+    octx.globalAlpha = ease(photoAlpha); octx.drawImage(photo, 0, 0, W, H); octx.globalAlpha = 1;
+  }
+  for (const a of anims) {
+    const t = Math.min(1, (now - a.t0) / a.dur), r = R[a.i];
+    octx.setTransform(S, 0, 0, S, dpr * tx, dpr * ty);
+    if (a.type === 'fill') {            // Farbe breitet sich vom Finger aus
+      maleAusbreitung(a, r, t, S);
+    } else if (a.type === 'schimmer') { // Welle ueber alle Felder einer fertigen Farbe
+      octx.fillStyle = '#fff';
+      for (const f of a.felder) {
+        const u = (now - a.t0 - f.start) / 330;
+        if (u <= 0 || u >= 1) continue;
+        octx.globalAlpha = .65 * Math.sin(Math.PI * u); octx.fill(R[f.i].path, 'evenodd');
+      }
+      octx.globalAlpha = 1;
+    } else if (a.type === 'platzen') {  // Power-up platzt in Strahlen und Funken auf
+      malePlatzen(a, t);
+    } else if (a.type === 'schwapp') {  // Farbe schwappt aus dem Eimer
+      maleSchwapp(a, t);
+    } else if (a.type === 'wrong') {    // falsche Farbe: kurz rot
+      octx.globalAlpha = .55 * (1 - t); octx.fillStyle = '#e5484d'; octx.fill(r.path, 'evenodd'); octx.globalAlpha = 1;
+    } else if (a.type === 'pulse') {    // Feld zeigen
+      for (const ph of [0, .5]) {
+        const u = (t * 2 + ph) % 1;
+        octx.globalAlpha = (1 - u) * (t > .85 ? (1 - t) / .15 : 1);
+        octx.strokeStyle = '#12a07c'; octx.lineWidth = 3 / s;
+        octx.beginPath(); octx.arc(r.x, r.y, Math.max(r.r, 6 / s) + u * 26 / s, 0, 7); octx.stroke();
+      }
+      octx.globalAlpha = 1;
+    }
+  }
+}
+
+// Das Feld ist im Bild darunter schon gefuellt. Darueber liegt sein alter Zustand, in den ein weiches Loch
+// waechst. Die Zahl blendet aus, am Ende glaenzt das Feld kurz auf.
+function maleAusbreitung(a, r, t, S) {
+  const [x0, y0, x1, y1] = r.b, bw = x1 - x0 + 4, bh = y1 - y0 + 4;
+  const u = Math.min(1, t / .7), weich = Math.min(28 / s, a.rad * .8);
+  octx.save();
+  octx.clip(r.path, 'evenodd');
+  if (u < 1) {
+    try { hlPattern.setTransform(new DOMMatrix([dpr / S, 0, 0, dpr / S, 0, 0])); } catch (e) {}
+    octx.fillStyle = a.kariert ? hlPattern : PAPER; octx.fill(r.path, 'evenodd');
+    octx.strokeStyle = LINE; octx.lineWidth = Math.min(1.1, .9 / s); octx.stroke(r.path);
+    const aussen = (a.rad + weich) * (1 - (1 - u) ** 2) + 4 / s;
+    const g = octx.createRadialGradient(a.x, a.y, Math.max(0, aussen - weich), a.x, a.y, aussen);
+    g.addColorStop(0, '#000'); g.addColorStop(1, '#0000');
+    octx.globalCompositeOperation = 'destination-out';
+    octx.fillStyle = g; octx.fillRect(x0 - 2, y0 - 2, bw, bh);
+    octx.globalCompositeOperation = 'source-over';
+  }
+  const glanz = (t - .55) / .45;
+  if (glanz > 0) {
+    octx.globalAlpha = .42 * Math.sin(Math.PI * glanz);
+    octx.fillStyle = '#fff'; octx.fillRect(x0 - 2, y0 - 2, bw, bh);
+  }
+  octx.restore();
+  const f = zahlGroesse(r, S, dpr);
+  if (f && t < .4) {
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.globalAlpha = 1 - t / .4;
+    octx.textAlign = 'center'; octx.textBaseline = 'middle'; octx.font = zahlSchrift(f); octx.fillStyle = a.kariert ? NUM_HL : NUM;
+    octx.fillText(r.c + 1, r.x * S + dpr * tx, r.y * S + dpr * ty + f * .04);
+    octx.globalAlpha = 1;
+  }
+}
+// Strahlen, Ring und Funken um das angetippte Power-up, in Bildschirm-Koordinaten
+const BUNT = ['#ffc83d', '#ff4fa8', '#7c4dff', '#22c9f0', '#2fd67b'];
+function malePlatzen(a, t) {
+  const weg = 1 - (1 - t) ** 3;
+  octx.setTransform(dpr, 0, 0, dpr, dpr * a.x, dpr * a.y);
+  octx.globalAlpha = 1 - t; octx.lineCap = 'round';
+  octx.strokeStyle = '#fff'; octx.lineWidth = 10 * (1 - t);
+  octx.beginPath(); octx.arc(0, 0, 14 + weg * 90, 0, 7); octx.stroke();
+  for (let k = 0; k < 24; k++) {
+    const w = k * Math.PI / 12, strahl = k % 2 === 0, aussen = (strahl ? 130 : 180) * weg + 12;
+    const x = Math.cos(w), y = Math.sin(w);
+    octx.strokeStyle = octx.fillStyle = a.farben[k % a.farben.length];
+    octx.beginPath();
+    if (strahl) {
+      octx.lineWidth = 7 * (1 - t) + 1;
+      octx.moveTo(x * aussen * .55, y * aussen * .55); octx.lineTo(x * aussen, y * aussen); octx.stroke();
+    } else { octx.arc(x * aussen, y * aussen + 40 * t * t, 6 * (1 - t) + 1, 0, 7); octx.fill(); }
+  }
+  octx.globalAlpha = 1;
+}
+// Ein Bogen aus Tropfen in der Farbe des Eimers, der nach unten faellt
+function maleSchwapp(a, t) {
+  octx.setTransform(dpr, 0, 0, dpr, dpr * a.x, dpr * a.y);
+  octx.fillStyle = a.farbe; octx.strokeStyle = '#fff'; octx.lineWidth = 1.5;
+  octx.globalAlpha = Math.min(1, 2 - 2 * t);
+  for (let k = 0; k < 16; k++) {
+    const vx = -20 - (k % 8) * 13, vy = -90 + (k * 37 % 60);
+    octx.beginPath(); octx.arc(vx * t, vy * t + 190 * t * t, 3 + k % 4 * 1.6, 0, 7); octx.fill(); octx.stroke();
+  }
+  octx.globalAlpha = 1;
+}
+// Eine Farbe ist fertig: Schimmer vom zuletzt gemalten Feld nach aussen, ihr Paletten-Knopf huepft
+function feiereFarbe(c, zuletzt) {
+  if (wenigBewegung.matches) return;
+  const z = R[zuletzt], felder = [];
+  for (let i = 0; i < N; i++) if (R[i].c === c) felder.push({ i, weg: Math.hypot(R[i].x - z.x, R[i].y - z.y) });
+  const weit = Math.max(1, ...felder.map(f => f.weg));
+  for (const f of felder) f.start = 120 + f.weg / weit * 430;
+  addAnim({ type: 'schimmer', felder, dur: 880 });
+  $('chip' + c).animate?.([
+    { transform: 'none' },
+    { transform: 'translateY(-4px) scale(1.12)', opacity: 1, offset: .35 },
+    { transform: 'translateY(1px) scale(.96)', opacity: 1, offset: .7 },
+    { transform: 'none' }
+  ], { duration: 500, easing: 'ease-out' });
+}
+
+/* ---------- Ansicht ---------- */
+function clampView() {
+  s = Math.max(sFit * .7, Math.min(sMax, s));
+  tx = Math.max(cw / 2 - W * s, Math.min(cw / 2, tx));
+  ty = Math.max(ch / 2 - H * s, Math.min(ch / 2, ty));
+}
+function zoomAt(x, y, k) {
+  const ns = Math.max(sFit * .7, Math.min(sMax, s * k)), kk = ns / s;
+  tx = x - (x - tx) * kk; ty = y - (y - ty) * kk; s = ns;
+}
+function fitTarget() { const m = 10, f = Math.min((cw - 2 * m) / W, (ch - 2 * m) / H); return { s: f, tx: (cw - W * f) / 2, ty: (ch - H * f) / 2 }; }
+let viewAnim = 0;
+function animateTo(t, dur = 380) {
+  cancelAnimationFrame(viewAnim); stopInertia();
+  const a = { s, tx, ty }, t0 = performance.now();
+  const step = now => {
+    const u = Math.min(1, (now - t0) / dur), e = ease(u);
+    s = Math.exp(Math.log(a.s) + (Math.log(t.s) - Math.log(a.s)) * e);   // Zoom gleichmaessig
+    // Mittelpunkt des Bildausschnitts linear fuehren
+    const ca = { x: (cw / 2 - a.tx) / a.s, y: (ch / 2 - a.ty) / a.s }, cb = { x: (cw / 2 - t.tx) / t.s, y: (ch / 2 - t.ty) / t.s };
+    tx = cw / 2 - (ca.x + (cb.x - ca.x) * e) * s; ty = ch / 2 - (ca.y + (cb.y - ca.y) * e) * s;
+    invalidate(true);
+    if (u < 1) viewAnim = requestAnimationFrame(step);
+  };
+  viewAnim = requestAnimationFrame(step);
+}
+function resize() {
+  if (!D) return;
+  const first = !cw, ow = cw, oh = ch;
+  cw = stage.clientWidth; ch = stage.clientHeight;
+  if (!cw || !ch) return;
+  dpr = Math.min(3, window.devicePixelRatio || 1);
+  for (const c of [cv, ov]) { c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); }
+  const f = fitTarget(); sFit = f.s; sMax = Math.max(sFit * 16, 7);
+  if (first) ({ s, tx, ty } = f); else { tx += (cw - ow) / 2; ty += (ch - oh) / 2; clampView(); }
+  makePattern();
+  invalidate(false);
+}
+
+/* ---------- Spielstand ---------- */
+function save() {
+  spielstand.speichereMalstand(kennung, { bits: Array.from(filled).join(''), sel });
+}
+function hit(ix, iy) {
+  for (let i = 0; i < N; i++) {
+    const b = R[i].b;
+    if (ix < b[0] || ix > b[2] || iy < b[1] || iy > b[3]) continue;
+    if (hctx.isPointInPath(R[i].path, ix, iy, 'evenodd')) return i;
+  }
+  return -1;
+}
+function regionAt(px, py) {          // px, py in CSS-Pixeln der Buehne
+  const ix = (px - tx) / s, iy = (py - ty) / s;
+  let i = hit(ix, iy);
+  if (i < 0) for (const [dx, dy] of [[.8, 0], [-.8, 0], [0, .8], [0, -.8]]) { i = hit(ix + dx, iy + dy); if (i >= 0) break; }
+  return i;
+}
+function nearWanted(px, py) {        // dicker Finger: passendes Feld in der Naehe nehmen
+  for (const rad of [7, 13]) for (let a = 0; a < 8; a++) {
+    const i = regionAt(px + Math.cos(a * Math.PI / 4) * rad, py + Math.sin(a * Math.PI / 4) * rad);
+    if (i >= 0 && !filled[i] && R[i].c === sel) return i;
+  }
+  return -1;
+}
+function updateProgress() {
+  const p = count / N * 100;
+  $('barFill').style.width = p + '%';
+  $('pct').innerHTML = `<b>${Math.floor(p)} %</b> · ${count} / ${N}`;
+}
+function updateChip(c) {
+  const el = $('chip' + c), left = total[c] - doneC[c];
+  el.style.setProperty('--p', doneC[c] / total[c] * 100);
+  el.classList.toggle('fin', left === 0);
+  el.lastElementChild.textContent = left ? left : '✓';
+  el.setAttribute('aria-label', `Farbe ${c + 1}, ${left ? 'noch ' + left + ' Felder' : 'fertig'}`);
+  if (c === sel) updateCur();
+}
+function updateCur() {
+  const left = total[sel] - doneC[sel];
+  $('curDot').style.background = PAL[sel];
+  $('curTxt').innerHTML = `<b>Farbe ${sel + 1}</b> · ${left ? 'noch ' + left + (left === 1 ? ' Feld' : ' Felder') : 'fertig'}`;
+}
+function select(c, scroll = true, art = 'palette') {
+  // Die Art der Wahl gilt bis zum naechsten Wechsel: langes Druecken auf die schon gewaehlte Farbe aendert nichts
+  if (sel !== c || art === 'palette') wahlArt = art;
+  if (sel !== c) { $('chip' + sel)?.setAttribute('aria-pressed', 'false'); sel = c; baseDirty = true; spaeter(ensureBase, 300); }
+  const el = $('chip' + c);
+  el.setAttribute('aria-pressed', 'true');
+  if (scroll) el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  $('powerup').style.setProperty('--farbe', PAL[c]);   // der schwebende Eimer tropft in der gewaehlten Farbe
+  updateCur(); invalidate(false); save();
+}
+/* ---------- Serie ---------- */
+// Felder in Folge ohne Fehlgriff. Die Serie lebt nur hier, darauf bauen EP und Level auf.
+// Sie gilt je Sitzung und wird nicht gespeichert.
+const serie = {
+  laenge: 0,
+  treffer() { this.laenge++; zeigeSerie(this.laenge); },
+  fehlgriff() { this.laenge = 0; zeigeSerie(0); }
+};
+function zeigeSerie(n) {
+  const el = $('serie');
+  el.hidden = n < SERIE.zeigenAb;
+  if (el.hidden) return;
+  const stufe = SERIE.bonus.filter(b => n >= b.ab).pop();
+  el.textContent = `Serie ${n}` + (stufe ? ` · +${stufe.ep} EP` : '');
+  if (stufe?.ab !== n) return;   // neue Stufe erreicht: kurz hervorheben
+  const farbe = { backgroundColor: '#ffd75e', color: '#1c2230', borderColor: '#ffb703' };
+  el.animate(wenigBewegung.matches ? [farbe, farbe, {}] : [{}, { ...farbe, scale: 1.4, offset: .2 }, { ...farbe, scale: 1.2, offset: .75 }, {}], { duration: 1300 });
+}
+
+/* ---------- EP und Level ---------- */
+// Nach jedem gemalten Feld: gutschreiben und die Belohnungen zeigen. Alles hier ist DOM, das Bild bleibt unberuehrt.
+function belohne(wie, i) {
+  const topf = topfWirkt() ? pu : null;
+  const muenzen = topf ? topfFeld(topf.muenzen, Math.random) : 0;
+  const r = spielstand.feldGemalt({ ...wie, bild: bildId, serie: serie.laenge, gemalt: count, felder: N, faktor: topf ? GOLDTOPF.epFaktor : 1, muenzen });
+  zeigeBelohnung(r, r.bonus);
+  if (muenzen) { topf.muenzen += muenzen; muenzFlug(muenzen, R[i].x * s + tx, R[i].y * s + ty); }
+}
+function zeigeBelohnung(r, bonus = 0) {
+  zeigeEp(r.ep, bonus);
+  zeigeLevel();
+  if (r.level) feiereLevel(r);
+  if (r.etappe) funkle(r.etappe.muenzen);
+  meldeNeues(r);
+}
+function zeigeLevel() {
+  const l = spielstand.stand(), b = $('levelBtn');
+  b.style.setProperty('--lp', l.imLevel / l.bedarf * 100);
+  b.firstElementChild.textContent = l.level;
+  b.setAttribute('aria-label', `Level ${l.level}, ${l.imLevel} von ${l.bedarf} EP. Übersicht öffnen`);
+}
+// Gewonnene EP am Level-Kreis. Was kommt, solange die Zahl steht, wird dazugezaehlt.
+let epSumme = 0, epT = 0;
+function zeigeEp(ep, bonus) {
+  const el = $('epPlus');
+  epSumme += ep + bonus;
+  el.textContent = '+' + epSumme;
+  el.classList.add('an');
+  if (bonus) el.classList.add('bonus');
+  if (topfWirkt()) el.classList.add('gold');
+  if (!wenigBewegung.matches) $('levelBtn').animate([{ scale: 1 }, { scale: 1.12, offset: .4 }, { scale: 1 }], { duration: 220 });
+  stoppe(epT); epT = spaeter(vergissEp, ANZEIGE.epSichtbar);
+}
+function vergissEp() {
+  stoppe(epT);
+  epSumme = 0;
+  $('epPlus').classList.remove('an', 'bonus', 'gold');
+}
+let levelT = 0;
+const neuesElement = (art, text = '') => Object.assign(document.createElement(art), { textContent: text });
+function feiereLevel({ level, levelLohn, titel }) {
+  const el = $('levelauf'), banner = el.firstElementChild, ruhig = wenigBewegung.matches;
+  const dauer = titel ? LEVEL_TEXTE.titelDauer : ANZEIGE.levelFeier;
+  banner.replaceChildren(neuesElement('b', `Level ${level}`),
+    ...(levelLohn ? [neuesElement('small', LEVEL_TEXTE.gold.replace('{gold}', levelLohn))] : []),
+    ...(titel ? [neuesElement('small', LEVEL_TEXTE.neuerTitel.replace('{titel}', titel))] : []));
+  el.hidden = false;
+  banner.getAnimations().forEach(a => a.cancel());
+  banner.animate(ruhig
+    ? [{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .8 }, { opacity: 0 }]
+    : [{ opacity: 0, scale: .4 }, { opacity: 1, scale: 1.15, offset: .18 }, { opacity: 1, scale: 1, offset: .3 },
+       { opacity: 1, scale: 1, offset: .8 }, { opacity: 0, scale: 1.05 }], { duration: dauer, fill: 'forwards' });
+  if (!ruhig) for (let k = 0; k < ANZEIGE.levelFunken; k++) {
+    const f = document.createElement('i'), w = k * 2 * Math.PI / ANZEIGE.levelFunken, weit = k % 2 ? 1 : 1.35;
+    f.style.background = BUNT[k % BUNT.length];
+    banner.append(f);
+    f.animate([{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: `${Math.cos(w) * 140 * weit}px ${Math.sin(w) * 80 * weit}px` }],
+      { duration: dauer * .65, delay: 100, easing: 'ease-out' });
+  }
+  stoppe(levelT); levelT = spaeter(() => { el.hidden = true; }, dauer);
+  ton.levelAuf();
+}
+
+/* ---------- Etappen ---------- */
+// An der Spitze des Balkens glimmt es kurz, ohne Ton und ohne dass sich im Bild etwas bewegt. Was kommt, solange
+// es noch glimmt, wird dazugezaehlt.
+const FUNKEN_ORTE = [[-11, -8], [1, -12], [10, -6], [-5, 9], [7, 8], [-15, 2]];   // CSS-Pixel um die Spitze
+let funkelT = 0, funkelMuenzen = 0;
+function funkle(muenzen) {
+  const balken = $('barFill').parentElement;
+  if (wenigBewegung.matches) {   // nur kurz heller
+    balken.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.5)', offset: .3 }, { filter: 'brightness(1)' }], { duration: FUNKELN.dauer });
+    return;
+  }
+  const el = $('funkeln'), anteil = count / N;
+  funkelMuenzen += muenzen;
+  el.style.left = balken.offsetLeft + balken.offsetWidth * anteil + 'px';
+  el.classList.toggle('links', anteil > .6);   // rechts daneben waere kein Platz mehr
+  el.replaceChildren(...FUNKEN_ORTE.map(([x, y], k) => {
+    const punkt = neuesElement('i');
+    punkt.style.left = x + 'px'; punkt.style.top = y + 'px';
+    punkt.animate([{ opacity: 0, scale: .4 }, { opacity: 1, scale: 1.2, offset: .3 }, { opacity: 0, scale: .6 }],
+      { duration: FUNKELN.dauer - 200, delay: k % 3 * 100, easing: 'ease-in-out' });
+    return punkt;
+  }));
+  if (funkelMuenzen) {
+    const lohn = neuesElement('b', '+' + funkelMuenzen);
+    el.append(lohn);
+    lohn.animate([{ opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: FUNKELN.dauer });
+  }
+  stoppe(funkelT); funkelT = spaeter(funkelnWeg, FUNKELN.dauer);
+}
+function funkelnWeg() {
+  stoppe(funkelT);
+  funkelMuenzen = 0;
+  $('funkeln').replaceChildren();
+}
+
+/* ---------- Achievements und Quests ---------- */
+// Neu Verdientes melden. gesammelt: beim Oeffnen hoechstens eine Karte fuer alle Erfolge zusammen.
+function meldeNeues({ erfolge, quests = [] }, gesammelt = false) {
+  if (gesammelt && erfolge.length > 1) zeigeErfolg({ titel: `${erfolge.length} Erfolge geschafft`, text: 'Tipp oben auf dein Level, um sie anzusehen.' });
+  else erfolge.forEach(zeigeErfolg);
+  for (const q of quests) zeigeErfolg({ titel: 'Quest geschafft!', text: `${q.text}: Hol dir die Belohnung auf der Hauptseite.` });
+}
+const erfolgSchlange = [];   // mehrere gleichzeitig erreichte kommen nacheinander
+let erfolgLaeuft = false;
+function zeigeErfolg(a) {
+  erfolgSchlange.push(a);
+  if (!erfolgLaeuft) naechsterErfolg();
+}
+function naechsterErfolg() {
+  const a = erfolgSchlange.shift(), el = $('erfolg');
+  erfolgLaeuft = !!a;
+  if (!a) return;
+  el.querySelector('b').textContent = a.titel;
+  el.querySelector('span').textContent = a.text;
+  el.classList.add('an');
+  ton.erfolg();
+  spaeter(() => { el.classList.remove('an'); spaeter(naechsterErfolg, 300); }, ANZEIGE.erfolgDauer);
+}
+// Ein Erfolg in der Uebersicht. oben: die Stufe, die zugeklappt zu sehen ist, dort mit Balken und Stand
+function erfolgsZeile(a, datum, oben) {
+  const li = document.createElement('li');
+  li.dataset.erfolg = a.id;
+  li.className = datum ? 'erreicht' : 'offen';
+  li.innerHTML = `<i aria-hidden="true">${datum ? '★' : '☆'}</i><div><b>${a.titel}</b><span>${a.text}</span></div>`;
+  if (datum) {
+    const d = new Date(datum);
+    li.append(neuesElement('time', isNaN(d) ? '' : d.toLocaleDateString('de-DE')));
+  }
+  li.setAttribute('aria-label', `${a.titel}: ${a.text}. ${datum ? 'Erreicht' : 'Noch offen'}`);
+  if (oben) li.classList.add('oben'); else li.hidden = true;
+  return li;
+}
+// "9.412 von 10.000", beim Anteil eines Bildes in Prozent
+function standText(wert, stand, ab) {
+  const zahl = x => wert === 'bildAnteil' ? Math.floor(x * 100) + ' %' : x.toLocaleString('de-DE');
+  return `${zahl(stand)} von ${zahl(ab)}`;
+}
+function erfolgsGruppe(g, erreicht) {
+  const gruppe = neuesElement('li'), kopf = neuesElement('button'), liste = neuesElement('ul');
+  gruppe.className = 'gruppe';
+  kopf.type = 'button'; kopf.className = 'gruppenkopf'; kopf.setAttribute('aria-expanded', 'false');
+  kopf.append(neuesElement('b', g.titel), neuesElement('span', `${g.erreicht} von ${g.gesamt}`));
+  const oben = erfolgsZeile(g.oben, erreicht[g.oben.id], true), text = oben.querySelector('div');
+  if (g.alles) text.append(neuesElement('span', ALLES_GESCHAFFT));
+  else {
+    const balken = neuesElement('span'), fuellung = neuesElement('i'), stand = standText(g.oben.wert, g.stand, g.oben.ab);
+    balken.className = 'bar';
+    fuellung.style.width = g.stand / g.oben.ab * 100 + '%';
+    balken.append(fuellung);
+    text.append(balken, neuesElement('span', stand));
+    oben.setAttribute('aria-label', `${oben.getAttribute('aria-label')}, ${stand}`);
+  }
+  liste.append(oben, ...g.uebrige.map(a => erfolgsZeile(a, erreicht[a.id])));
+  // Ein Tipp irgendwo auf die Gruppe klappt die uebrigen auf und wieder zu
+  gruppe.onclick = () => {
+    const auf = kopf.getAttribute('aria-expanded') !== 'true';
+    kopf.setAttribute('aria-expanded', auf);
+    for (const li of liste.children) if (li !== oben) li.hidden = !auf;
+  };
+  gruppe.append(kopf, liste);
+  return gruppe;
+}
+function zeigeErfolgsliste() {
+  const erreicht = spielstand.profil().achievements;
+  const da = ACHIEVEMENTS.filter(a => erreicht[a.id]).length;
+  $('uebErfolge').textContent = `Erfolge · ${da} von ${ACHIEVEMENTS.length}`;
+  $('uebListe').replaceChildren(...gruppiereErfolge(spielstand.profil(), N ? count / N : 0).map(g => erfolgsGruppe(g, erreicht)));
+}
+
+/* ---------- Uebersicht ---------- */
+let uebersichtVon = null;   // Level-Kreis, der die Uebersicht geoeffnet hat
+function oeffneUebersicht(von = $('levelBtn')) {
+  // Beim Malen liegt sie ueber der Buehne, von der Hauptseite aus ueber der ganzen Seite
+  const malt = !$('seiteMalen').hidden;
+  (malt ? stage : document.body).append($('uebersicht'));
+  $('uebersicht').classList.toggle('frei', !malt);
+  uebersichtVon = von;
+  $('resetBtn').hidden = !malt || !D;
+  const haengen = spielstand.bilder().filter(b => b.fertig).length;
+  $('uebMuseum').textContent = `Museum · ${haengen === 1 ? '1 Bild' : haengen + ' Bilder'}`;
+  const profil = spielstand.profil(), l = spielstand.stand();
+  $('uebTitel').textContent = `Level ${l.level}`;
+  const [rang, naechster] = $('uebRang').children;
+  rang.textContent = l.titel ?? '';
+  rang.hidden = !l.titel;
+  naechster.textContent = LEVEL_TEXTE.naechsterTitel.replace('{level}', l.naechsterTitel.level).replace('{titel}', l.naechsterTitel.titel);
+  $('uebBar').style.width = l.imLevel / l.bedarf * 100 + '%';
+  $('uebEp').textContent = `${l.imLevel} / ${l.bedarf} EP · noch ${l.bisNaechstes} bis Level ${l.level + 1}`;
+  $('uebFelder').textContent = profil.felder;
+  $('uebSerie').textContent = profil.laengsteSerie;
+  zeigeErfolgsliste();
+  uebertragen.zeige();
+  $('uebersicht').hidden = false;
+  $('uebersicht').scrollTop = 0;
+  $('uebZu').focus();
+}
+function schliesseUebersicht() {
+  if ($('uebersicht').hidden) return;
+  sichereNeuAnfangen(false);
+  uebertragen.schliesse();
+  $('uebersicht').hidden = true;
+  uebersichtVon?.focus({ preventScroll: true });
+}
+
+// Breite des Randes in Bildpunkten. S und css wie bei paint().
+const randBreite = (S, css) => Math.min(RAND.hoechstens, RAND.breite * css / S);
+// Fuellt ein Feld im Stand und im vorab gemalten Gesamtbild
+function fuelle(i) {
+  const r = R[i];
+  filled[i] = 1; count++; doneC[r.c]++;
+  bctx.setTransform(bs, 0, 0, bs, 0, 0); maleFeld(bctx, r, bs, 1);
+}
+// Von (x, y) in Bildpunkten breitet sich die Farbe ueber das Feld aus
+function breiteAus(i, x, y, kariert) {
+  if (wenigBewegung.matches) return;
+  const [x0, y0, x1, y1] = R[i].b;
+  const rad = Math.max(Math.hypot(x - x0, y - y0), Math.hypot(x - x1, y - y0), Math.hypot(x - x0, y - y1), Math.hypot(x - x1, y - y1));
+  addAnim({ type: 'fill', i, x, y, rad, kariert, dur: Math.min(580, 300 + rad * s * .6) });
+}
+// Ein einzelnes gemaltes Feld, ueber das gemalt, was schon da ist. Der Strich in der eigenen Farbe ist hier nur so
+// breit wie der Rand darauf, sonst ragte sie beim Hineinzoomen sichtbar in die offenen Nachbarfelder.
+function maleFeld(c, r, S, css) {
+  c.fillStyle = c.strokeStyle = PAL[r.c]; c.lineWidth = randBreite(S, css); c.lineJoin = 'round';
+  c.fill(r.path, 'evenodd'); c.stroke(r.path);
+  c.strokeStyle = RANDTON[r.c]; c.stroke(r.path);
+}
+let ploppZeit = 0, nachZeichnenT = 0;
+function fillRegion(i, px, py) {
+  const r = R[i], kariert = r.c === sel, art = wischt ? 'wisch' : wahlArt;
+  fuelle(i);
+  if (wischt) {   // beim Wischen nur das neue Feld zeichnen, alles uebrige erst in der naechsten Pause
+    ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * tx, dpr * ty); maleFeld(ctx, r, dpr * s, dpr);
+    stoppe(nachZeichnenT); nachZeichnenT = spaeter(() => invalidate(false), 140);
+  }
+  breiteAus(i, (px - tx) / s, (py - ty) / s, kariert);
+  serie.treffer();
+  if (!wischt || performance.now() - ploppZeit >= STERN.ploppAbstand) {
+    ploppZeit = performance.now(); if (!wischt || ton.laeuft()) ton.plopp(serie.laenge); navigator.vibrate?.(6);
+  }
+  updateChip(r.c); updateProgress(); if (!wischt) invalidate(false); save();
+  const farbeVoll = doneC[r.c] === total[r.c];
+  belohne({ wahl: art, farbeFertig: farbeVoll, bildFertig: count === N }, i);
+  if (farbeVoll) feiereFarbe(r.c, i);
+  if (count === N) { ton.bildFertig(); return finish(); }
+  if (farbeVoll) {
+    ton.farbeFertig();
+    if (r.c === sel) {
+      let nx = r.c; for (let k = 1; k <= PAL.length; k++) { const c = (r.c + k) % PAL.length; if (doneC[c] < total[c]) { nx = c; break; } }
+      toast(`Farbe ${r.c + 1} ist fertig. Weiter mit Farbe ${nx + 1}.`);
+      select(nx);
+    } else toast(`Farbe ${r.c + 1} ist fertig.`);   // beim Wischen nebenbei fertig: die Auswahl bleibt
+  }
+  if (art !== 'wisch') nachGetipptemFeld();
+}
+function doTap(px, py) {
+  if (count === N) return;
+  let i = regionAt(px, py);
+  if (i < 0 || filled[i] || R[i].c !== sel) { const j = nearWanted(px, py); if (j >= 0) i = j; }
+  if (i < 0 || filled[i]) return;
+  if (R[i].c === sel) fillRegion(i, px, py);
+  else { serie.fehlgriff(); ton.daneben(); addAnim({ type: 'wrong', i, dur: 380 }); navigator.vibrate?.([12, 40, 12]); hintOnce(); }
+}
+function doLongPress(px, py) {
+  const i = regionAt(px, py);
+  if (i < 0 || filled[i]) return;
+  navigator.vibrate?.(14);
+  select(R[i].c, true, 'druck');
+  addAnim({ type: 'pulse', i, dur: 700 });
+}
+let hinted = false;
+function hintOnce() { if (hinted) return; hinted = true; toast('Das Feld hat eine andere Zahl. Lang drücken wählt seine Farbe.', 3200); }
+let toastT = 0;
+function toast(txt, ms = 2200) { const t = $('toast'); t.textContent = txt; t.classList.add('on'); stoppe(toastT); toastT = spaeter(() => t.classList.remove('on'), ms); }
+
+/* ---------- Power-ups ---------- */
+// Es gibt immer nur eines: Es erscheint selten, wandert ueber die Buehne und wirkt, wenn man es antippt.
+// Wann welches kommt, steht in regeln.js. Hier: Erscheinen, Antippen, Randleuchten, Restbalken und die Wirkungen.
+let pu = null;           // das eine Power-up oder null: { art, wirkt, timer } und je Art warnT, helfer, muenzen, rest, seit
+let wischt = false;      // Stern wirkt
+let getippt = 0, seitEnde = Infinity;   // getippte Felder dieser Sitzung und seit dem Ende des letzten Power-ups
+const letzte = [];       // zuletzt erschienene Arten, das juengste hinten
+const NAMEN = { stern: 'Stern', gluehwuermchen: 'Glühwürmchen', eimer: 'Farbeimer', kroki: 'Kroki', goldtopf: 'Goldtopf' };
+const FARBTON = {        // Randleuchten (aussen nach innen) und Funken je Art, der Stern ist im Stil-Block voreingestellt
+  stern: { glimm: [], funken: BUNT },
+  gluehwuermchen: { glimm: ['#fff3a3', '#ffc83d', 'rgb(255 157 0/.5)'], funken: ['#fff3a3', '#ffd21f', '#ffa800'] },
+  eimer: { glimm: ['#8ee6ff', '#22c9f0', 'rgb(30 120 220/.5)'], funken: ['#22c9f0', '#8ee6ff', '#2f7fe0'] },
+  kroki: { glimm: ['#d6ff8a', '#7bd11f', 'rgb(20 120 80/.5)'], funken: ['#a8e63d', '#2fd67b', '#14785a'] },
+  goldtopf: { glimm: ['#fff0a0', '#f5a623', 'rgb(160 100 0/.5)'], funken: ['#ffe88a', '#ffc83d', '#e08e00'] }
+};
+
+// Auf diesem Geraet schon erschienen? Daran haengen der Hinweis und der Vorrang neuer Arten
+const schonDa = new Set();
+const hinweisSchluessel = art => 'mnz-hinweis-' + art;
+function warSchonDa(art) {
+  if (schonDa.has(art)) return true;
+  try { return !!localStorage.getItem(hinweisSchluessel(art)); } catch (e) { return false; }
+}
+function erklaere(art) {   // beim ersten Erscheinen ein Satz
+  schonDa.add(art);
+  try {
+    if (spielstand.gesperrt() || localStorage.getItem(hinweisSchluessel(art))) return;
+    localStorage.setItem(hinweisSchluessel(art), '1');
+    toast(POWERUP_HINWEISE[art], 4500);
+  } catch (e) {}
+}
+
+function nachGetipptemFeld() {
+  getippt++; seitEnde++;
+  const art = losePowerup({
+    aktiv: !!pu, getippt, seitEnde, letzte,
+    lage: {
+      offen: N - count, offenFarbe: total[sel] - doneC[sel],
+      malbar: total.reduce((summe, t, c) => summe + Math.max(0, t - doneC[c] - GESCHENKT.laesstJeFarbe), 0)
+    },
+    neu: Object.keys(POWERUPS.gewicht).filter(a => !warSchonDa(a))
+  }, Math.random);
+  if (art) zeigePowerup(art);
+}
+// Laesst ein Power-up ueber die Buehne schweben
+function zeigePowerup(art) {
+  if (pu?.wirkt || !D || count === N) return;
+  powerupWeg();
+  const el = $('powerup'), vonLinks = Math.random() < .5;
+  const hoehe = () => 56 + Math.random() * Math.max(0, ch - 190) + 'px';   // unten bleiben die Knoepfe frei
+  pu = { art, wirkt: false };
+  letzte.push(art); letzte.splice(0, letzte.length - POWERUPS.nichtDieLetzten);
+  for (const k of el.children) k.classList.toggle('an', k.dataset.art === art);
+  if (art === 'kroki') ladeKroki();
+  el.dataset.art = art;
+  el.setAttribute('aria-label', NAMEN[art] + ' einsammeln');
+  el.style.setProperty('--farbe', PAL[sel]);
+  el.style.setProperty('--x0', (vonLinks ? -64 : cw) + 'px'); el.style.setProperty('--y0', hoehe());
+  el.style.setProperty('--x1', (vonLinks ? cw : -64) + 'px'); el.style.setProperty('--y1', hoehe());
+  el.style.setProperty('--dauer', POWERUPS.sichtbar + 's');
+  void el.offsetWidth;   // damit die Wanderung von vorn beginnt
+  el.hidden = false;
+  pu.timer = spaeter(powerupWeg, POWERUPS.sichtbar * 1000);
+  erklaere(art);
+}
+// Angetippt: Das Schwebende verschwindet, die Wirkung beginnt. m: Ort in der Buehne (CSS-Pixel)
+function powerupAn(art, m = { x: cw / 2, y: ch / 2 }) {
+  if (!D || count === N) return;
+  powerupAbschliessen();
+  pu = { art, wirkt: true };
+  if (art === 'goldtopf') pu.muenzen = topfMuenzen(0, GOLDTOPF.muenzenSofort);
+  meldeNeues(art === 'stern' ? spielstand.sternGesammelt() : spielstand.powerupGesammelt(pu.muenzen));
+  leuchte(art, art === 'stern' ? STERN.wirkung : POWERUPS.randleuchten);
+  ({ stern: starteStern, gluehwuermchen: starteGluehwuermchen, eimer: starteEimer, kroki: starteKroki, goldtopf: starteGoldtopf })[art](m);
+}
+// Randleuchten in der Farbe der Art
+let randT = 0;
+function leuchte(art, sekunden) {
+  const g = $('glimm');
+  ['--g1', '--g2', '--g3'].forEach((n, k) => g.style.setProperty(n, FARBTON[art].glimm[k] ?? ''));
+  stoppe(randT);
+  g.classList.remove('ende'); g.classList.add('an');
+  randT = spaeter(() => g.classList.remove('an'), sekunden * 1000);
+}
+// Restbalken, der in "sekunden" leer laeuft. farben: Verlauf, ohne Angabe der des Sterns
+function restzeit(sekunden, farben = []) {
+  const z = $('zeit'), balken = z.firstElementChild;
+  ['--b1', '--b2'].forEach((n, k) => z.style.setProperty(n, farben[k] ?? ''));
+  z.classList.add('an');
+  balken.getAnimations().forEach(a => a.cancel());
+  balken.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: sekunden * 1000, fill: 'forwards' });
+}
+// Raeumt ein schwebendes oder wirkendes Power-up weg. Was ein Helfer noch malen wollte, verfaellt.
+function powerupWeg() {
+  if (!pu) return;
+  stoppe(pu.timer); stoppe(pu.warnT); stoppe(randT);
+  pu = null; wischt = false; seitEnde = 0;
+  $('powerup').hidden = true;
+  $('glimm').classList.remove('an', 'ende'); $('zeit').classList.remove('an');
+  $('guss').getAnimations().forEach(a => a.cancel());
+  ton.sternMusikAus();
+  scheinAus();
+  krokiWeg();
+}
+// Bild verlassen oder App im Hintergrund: Ein Helfer malt seine restlichen Felder sofort, alles andere endet
+function powerupAbschliessen() {
+  if (pu?.wirkt && pu.helfer) helferRest();
+  else powerupWeg();
+}
+// Was beim stillen Nachmalen erreicht wurde, wird bei der Rueckkehr gezeigt: Im Hintergrund waere die Karte
+// abgelaufen, bevor sie jemand sieht. Wird das Bild geschlossen, verfaellt sie, die Seiten zeigen den Stand selbst.
+let nachzuholen = null;   // { level, levelLohn, titel, muenzen, erfolge, quests }
+function zeigeNachgeholtes() {
+  const n = nachzuholen;
+  if (!n) return;
+  nachzuholen = null;
+  if (n.level) feiereLevel(n);
+  if (n.muenzen) funkle(n.muenzen);
+  meldeNeues(n);
+}
+
+/* Stern: fuer kurze Zeit malt ein Finger durch Wischen alle Farben */
+function starteStern() {
+  wischt = true;
+  // Was die Finger gerade tun, endet hier: kein Tipp, kein Verschieben, kein Nachgleiten
+  cancelTap(); stopInertia(); panned = false;
+  for (const p of pts.values()) p.gesperrt = true;
+  restzeit(STERN.wirkung);
+  ton.sternMusik(STERN.wirkung, STERN.warnung);
+  pu.warnT = spaeter(() => $('glimm').classList.add('ende'), (STERN.wirkung - STERN.warnung) * 1000);
+  pu.timer = spaeter(powerupWeg, STERN.wirkung * 1000);
+}
+
+/* Gluehwuermchen: alle offenen Felder der gewaehlten Farbe leuchten, nach einem Farbwechsel die der neuen */
+function starteGluehwuermchen() {
+  const c = $('schein');
+  c.style.setProperty('--atem', GLUEHWUERMCHEN.puls / 2 + 's');
+  c.classList.add('an');
+  restzeit(GLUEHWUERMCHEN.wirkung, ['#ffe86b', '#ffa800']);
+  ton.gluehwuermchen();
+  pu.timer = spaeter(powerupWeg, GLUEHWUERMCHEN.wirkung * 1000);
+  invalidate(false);
+}
+// Der Schein ist ein fertiges Bildchen: ein Ring aus Licht, die Mitte bleibt fuer die Zahl durchlaessig
+const scheinBild = document.createElement('canvas');
+scheinBild.width = scheinBild.height = 64;
+{
+  const c = scheinBild.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgb(255 240 140 / .35)'); g.addColorStop(.42, 'rgb(255 190 0 / .9)');
+  g.addColorStop(.68, 'rgb(255 140 0 / .55)'); g.addColorStop(1, 'rgb(255 140 0 / 0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+}
+// Neu gezeichnet wird nur in Ruhe, wenn sich Ansicht, Farbe oder Felder aendern (aus render). Waehrend einer Geste
+// wird die fertige Flaeche nur mitbewegt, wie das Gesamtbild. Das Atmen macht CSS.
+let scheinSicht = null;   // Ansicht, in der der Schein zuletzt gezeichnet wurde
+function maleSchein() {
+  if (pu?.art !== 'gluehwuermchen' || !pu.wirkt) return;
+  const c = $('schein'), g = c.getContext('2d');
+  if (fastPending && scheinSicht) {
+    const k = s / scheinSicht.s;
+    c.style.transform = `translate(${tx - k * scheinSicht.tx}px, ${ty - k * scheinSicht.ty}px) scale(${k})`;
+    return;
+  }
+  scheinSicht = { s, tx, ty };
+  c.style.transform = '';
+  if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+  const S = dpr * s, mindestens = GLUEHWUERMCHEN.scheinMindestens * 1.5;
+  for (let i = 0; i < N; i++) {
+    const r = R[i];
+    if (filled[i] || r.c !== sel) continue;
+    const d = Math.min(72, Math.max(mindestens, r.r * s * 2.6)), x = r.x * s + tx, y = r.y * s + ty;
+    if (r.b[2] * s + tx < -d || r.b[0] * s + tx > cw + d || r.b[3] * s + ty < -d || r.b[1] * s + ty > ch + d) continue;
+    g.setTransform(S, 0, 0, S, dpr * tx, dpr * ty);
+    g.fillStyle = 'rgb(255 190 0 / .6)'; g.fill(r.path, 'evenodd');
+    g.strokeStyle = '#e67700'; g.lineWidth = 2 / s; g.stroke(r.path);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(scheinBild, (x - d / 2) * dpr, (y - d / 2) * dpr, d * dpr, d * dpr);
+  }
+}
+function scheinAus() {
+  const c = $('schein');
+  c.classList.remove('an');
+  c.width = c.height = 0;   // gibt den Speicher frei
+  scheinSicht = null;
+}
+
+/* Helfer: malen nach und nach Felder, die der Spielerin geschenkt werden.
+   pu.helfer: { rest, farbe (null: jede), x, y (Bildmitte beim Antippen), takt, nr, schritt(i), zurueck (Ansicht) } */
+// Von jeder Farbe bleibt mindestens ein Feld offen: So macht ein Helfer nie eine Farbe oder ein Bild fertig
+const darfSchenken = c => total[c] - doneC[c] > GESCHENKT.laesstJeFarbe;
+const abstandZu = h => i => (R[i].x - h.x) ** 2 + (R[i].y - h.y) ** 2;
+const passt = (h, i) => !filled[i] && (h.farbe === null || R[i].c === h.farbe) && darfSchenken(R[i].c);
+// Das naechste Feld, das der Helfer nehmen darf, sonst -1
+function naechstesZiel(h) {
+  const weit = abstandZu(h);
+  let best = -1;
+  for (let i = 0; i < N; i++) if (passt(h, i) && (best < 0 || weit(i) < weit(best))) best = i;
+  return best;
+}
+// Was er voraussichtlich malt: Danach richtet sich, wie weit die Ansicht herausfaehrt
+function plan(h) {
+  const frei = total.map((t, c) => t - doneC[c] - GESCHENKT.laesstJeFarbe), weit = abstandZu(h), ziele = [];
+  for (const i of [...R.keys()].filter(i => passt(h, i)).sort((a, b) => weit(a) - weit(b)))
+    if (ziele.length < h.rest && frei[R[i].c]-- > 0) ziele.push(i);
+  return ziele;
+}
+function starteHelfer(angaben) {
+  const h = pu.helfer = { nr: 0, x: (cw / 2 - tx) / s, y: (ch / 2 - ty) / s, ...angaben };
+  h.zurueck = pts.size ? null : zeigeZiele(plan(h));   // liegt ein Finger auf dem Bild, bleibt die Ansicht
+  pu.timer = spaeter(helferSchritt, Math.max(h.zurueck ? POWERUPS.ansichtFahrt : 0, h.takt) * 1000);
+}
+function helferSchritt() {
+  const h = pu.helfer, i = h.rest > 0 ? naechstesZiel(h) : -1;
+  if (i < 0) return helferFertig();
+  h.schritt(i);
+}
+// Ein Feld ist geschenkt: weiter mit dem naechsten oder Schluss
+function helferGemalt(i) {
+  schenke(i);
+  const h = pu.helfer;
+  h.nr++; h.rest--;
+  if (h.rest <= 0 || naechstesZiel(h) < 0) return helferFertig();
+  pu.timer = spaeter(helferSchritt, h.takt * 1000);
+}
+function helferFertig() {
+  const { zurueck, ende } = pu.helfer;
+  powerupWeg();
+  if (zurueck) fahreAnsicht(zurueck);
+  ende?.();
+}
+// Alle restlichen Felder sofort und still
+function helferRest() {
+  const h = pu.helfer, neu = { level: null, levelLohn: 0, titel: null, muenzen: 0, erfolge: [], quests: [] };
+  for (let i; h.rest > 0 && (i = naechstesZiel(h)) >= 0; h.rest--) {
+    const e = schenke(i, true);
+    neu.level = e.level ?? neu.level;
+    neu.titel = e.titel ?? neu.titel;
+    neu.levelLohn += e.levelLohn;
+    neu.muenzen += e.etappe?.muenzen ?? 0;
+    neu.erfolge.push(...e.erfolge); neu.quests.push(...e.quests);
+  }
+  if (h.zurueck) { cancelAnimationFrame(viewAnim); ({ s, tx, ty } = h.zurueck); }
+  powerupWeg();
+  zeigeLevel();
+  nachzuholen = neu;
+  invalidate(false);   // die nachgemalten Felder stehen erst im Gesamtbild, noch nicht auf dem Bildschirm
+}
+// Ein Helfer malt ein Feld. Es zaehlt fuer das Bild, nicht fuer das eigene Malen: keine Serie, weniger EP
+function schenke(i, still = false) {
+  const r = R[i], kariert = r.c === sel;
+  fuelle(i);
+  updateChip(r.c); updateProgress(); save();
+  const e = spielstand.feldGeschenkt({ bild: bildId, gemalt: count, felder: N });
+  if (!still) {
+    breiteAus(i, r.x, r.y, kariert);
+    invalidate(false);
+    zeigeBelohnung(e);
+  }
+  return e;
+}
+// Liegen Ziele ausserhalb, faehrt die Ansicht gerade weit genug heraus. Liefert die Ansicht von vorher oder null.
+function zeigeZiele(ziele) {
+  const drin = i => { const x = R[i].x * s + tx, y = R[i].y * s + ty; return x > 8 && x < cw - 8 && y > 8 && y < ch - 8; };
+  if (ziele.every(drin)) return null;
+  const rand = 36, oben = 56, unten = 72;   // CSS-Pixel, unten liegen die Knoepfe
+  const xs = ziele.map(i => R[i].x), ys = ziele.map(i => R[i].y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const ns = Math.max(sFit * .7, Math.min(s, (cw - 2 * rand) / Math.max(1, x1 - x0), (ch - oben - unten) / Math.max(1, y1 - y0)));
+  const zwischen = (v, a, b) => a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v));
+  const mx = zwischen((cw / 2 - tx) / s, x1 - (cw / 2 - rand) / ns, x0 + (cw / 2 - rand) / ns);
+  const my = zwischen((ch / 2 - ty) / s, y1 - (ch / 2 - unten) / ns, y0 + (ch / 2 - oben) / ns);
+  const vorher = { s, tx, ty };
+  fahreAnsicht({ s: ns, tx: cw / 2 - mx * ns, ty: ch / 2 - my * ns });
+  return vorher;
+}
+const fahreAnsicht = ziel => animateTo(ziel, wenigBewegung.matches ? 1 : POWERUPS.ansichtFahrt * 1000);
+// Wer das Bild selbst bewegt oder antippt, behaelt seine Ansicht: Die Fahrt bricht ab, auch die Rueckfahrt entfaellt
+function beruehrt() {
+  if (!pu?.helfer) return;
+  pu.helfer.zurueck = null;
+  cancelAnimationFrame(viewAnim);
+}
+
+/* Kroki: malt die offenen Felder naechst der Bildschirmmitte in ihren eigenen Farben. Er laeuft von Feld zu Feld.
+   h.gang: { x0, y0, x1, y1 (Bildpunkte), t0, dauer, winkel } */
+function starteKroki(m) {
+  const ruhig = wenigBewegung.matches, gehzeit = ruhig ? 0 : KROKI_MALT.takt * KROKI_MALT.laufen;
+  ladeKroki();
+  ton.kroki();
+  const ort = { x: (m.x - tx) / s, y: (m.y - ty) / s };
+  starteHelfer({
+    rest: KROKI_MALT.felder, farbe: null, takt: KROKI_MALT.takt - gehzeit, ende: krokiVerabschiedet,
+    schritt(i) {
+      if (ruhig) return helferGemalt(i);
+      const von = this.gang, dx = R[i].x - von.x1, dy = R[i].y - von.y1;
+      this.gang = { x0: von.x1, y0: von.y1, x1: R[i].x, y1: R[i].y, t0: performance.now(), dauer: gehzeit * 1000,
+        winkel: Math.atan2(dy, dx) + Math.PI };   // das Bild schaut nach links
+      ton.tapsen(gehzeit);
+      krokiLaeuft();
+      pu.timer = spaeter(() => krokiSchnappt(i), gehzeit * 1000);
+    }
+  });
+  if (ruhig) return;
+  pu.helfer.gang = { x0: ort.x, y0: ort.y, x1: ort.x, y1: ort.y, t0: 0, dauer: 1, winkel: 0 };
+  $('krokiLauf').hidden = false;
+  krokiStell();
+}
+function ladeKroki() {
+  const schwebt = $('powerup').querySelector('img'), laeuft = $('krokiLauf');
+  if (!schwebt.src) schwebt.src = 'bilder/kroki/vorn.webp';
+  if (!laeuft.src) laeuft.src = 'bilder/kroki/oben.webp';
+}
+function krokiSchnappt(i) {
+  if (!passt(pu.helfer, i)) return helferSchritt();   // inzwischen selbst gemalt: weiter zum naechsten
+  $('krokiLauf').animate([{ scale: 1 }, { scale: 1.3, offset: .4 }, { scale: .95, offset: .75 }, { scale: 1 }], { duration: 240 });
+  ton.klapp();
+  helferGemalt(i);
+}
+// Setzt Kroki an seinen Ort, auch wenn sich dabei die Ansicht bewegt
+function krokiStell() {
+  const g = pu?.helfer?.gang;
+  if (!g) return;
+  const u = Math.min(1, (performance.now() - g.t0) / g.dauer), e = ease(u);
+  const x = (g.x0 + (g.x1 - g.x0) * e) * s + tx, y = (g.y0 + (g.y1 - g.y0) * e) * s + ty;
+  const watscheln = u < 1 ? Math.sin(u * Math.PI * 6) * .12 : 0;
+  $('krokiLauf').style.transform = `translate(${x}px, ${y}px) rotate(${g.winkel + watscheln}rad)`;
+}
+let krokiRaf = 0;
+function krokiLaeuft() {
+  cancelAnimationFrame(krokiRaf);
+  const schritt = () => {
+    krokiStell();
+    const g = pu?.helfer?.gang;
+    if (g && performance.now() < g.t0 + g.dauer) krokiRaf = requestAnimationFrame(schritt);
+  };
+  krokiRaf = requestAnimationFrame(schritt);
+}
+function krokiWeg() {
+  cancelAnimationFrame(krokiRaf);
+  const el = $('krokiLauf');
+  el.getAnimations().forEach(a => a.cancel());
+  el.hidden = true;
+}
+// Fertig: Er bleibt noch einen Augenblick stehen, blendet aus und sagt etwas
+function krokiVerabschiedet() {
+  const el = $('krokiLauf'), spruch = KROKI_MALT.sprueche;
+  if (!wenigBewegung.matches) {
+    el.hidden = false;
+    el.animate([{ opacity: 1 }, { opacity: 1, offset: .5 }, { opacity: 0 }], { duration: 900, fill: 'forwards' }).onfinish = () => { el.hidden = true; };
+  }
+  toast(spruch[Math.floor(Math.random() * spruch.length)], 3200);
+}
+
+/* Goldtopf: eine Zeit lang doppelte EP je selbst gemaltem Feld und ab und zu eine Muenze. Die Muenzen sind
+   sofort gespeichert. Im Hintergrund haelt die Zeit an.  pu.muenzen: so viele gab er schon, pu.rest: Millisekunden */
+const topfWirkt = () => pu?.art === 'goldtopf' && pu.wirkt;
+function starteGoldtopf(m) {
+  pu.rest = GOLDTOPF.wirkung * 1000;
+  restzeit(GOLDTOPF.wirkung, ['#ffe88a', '#f5a623']);
+  ton.goldtopf();
+  muenzFlug(pu.muenzen, m.x, m.y);
+  topfWeiter();
+}
+function topfWeiter() {
+  pu.seit = performance.now();
+  pu.timer = spaeter(topfLeer, pu.rest);
+  $('zeit').firstElementChild.getAnimations().forEach(a => a.play());
+}
+function topfAnhalten() {
+  stoppe(pu.timer);
+  pu.rest -= performance.now() - pu.seit;
+  $('zeit').firstElementChild.getAnimations().forEach(a => a.pause());
+}
+function topfLeer() {
+  const gold = pu.muenzen * GOLDTOPF.goldJeMuenze;
+  powerupWeg();
+  toast(GOLDTOPF.satz.replace('{gold}', gold), 3500);
+}
+// Muenzen fliegen von (x, y) in der Buehne zum Level-Kreis, jede mit einem Pling
+function muenzFlug(anzahl, x, y) {
+  const von = stage.getBoundingClientRect(), ziel = $('levelBtn').getBoundingClientRect();
+  const x0 = von.left + x, y0 = von.top + y, dx = ziel.left + ziel.width / 2 - x0, dy = ziel.top + ziel.height / 2 - y0;
+  for (let k = 0; k < anzahl; k++) {
+    ton.pling(k * .13);
+    if (wenigBewegung.matches) continue;
+    const m = document.createElement('i');
+    m.className = 'topfmuenze';
+    m.style.left = x0 + 'px'; m.style.top = y0 + 'px';
+    $('seiteMalen').append(m);
+    m.animate([{ translate: '0 0', scale: .6 }, { translate: `${dx * .15 + (k - 1) * 34}px ${dy * .1 - 44}px`, scale: 1.3, offset: .35 },
+      { translate: `${dx}px ${dy}px`, scale: .7 }], { duration: 850, delay: k * 130, easing: 'ease-in-out', fill: 'backwards' })
+      .onfinish = () => m.remove();
+  }
+}
+
+/* Farbeimer: malt Felder der beim Antippen gewaehlten Farbe, von der Bildschirmmitte nach aussen */
+function starteEimer(m) {
+  const offen = c => total[c] - doneC[c];
+  // Bleibt in der gewaehlten Farbe nichts zu schenken, nimmt er die mit den meisten offenen Feldern
+  if (!darfSchenken(sel)) select([...PAL.keys()].reduce((a, b) => offen(b) > offen(a) ? b : a), true, 'palette');
+  kippeEimer(m, PAL[sel]);
+  ton.eimer();
+  starteHelfer({ rest: EIMER.felder, farbe: sel, takt: EIMER.takt, schritt(i) { ton.eimerPlopp(this.nr); helferGemalt(i); } });
+}
+function kippeEimer({ x, y }, farbe) {
+  if (wenigBewegung.matches) return;
+  const el = $('guss');
+  el.style.setProperty('--farbe', farbe);
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+  el.animate([{ opacity: 1, rotate: '-38deg' }, { opacity: 1, rotate: '-125deg', offset: .35 }, { opacity: 1, rotate: '-112deg', offset: .75 },
+    { opacity: 0, rotate: '-112deg', translate: '0 -14px' }], { duration: 1000, easing: 'ease-out' });
+  addAnim({ type: 'schwapp', x: x - 16, y, farbe, dur: 900 });
+}
+
+// Malt alle offenen Felder auf dem Weg des Fingers (Bildschirm-Koordinaten der Buehne)
+function wische(x0, y0, x1, y1) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / STERN.abtast));
+  for (let k = 1; k <= n && wischt; k++) {
+    const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n;
+    if (x < 0 || y < 0 || x > cw || y > ch) continue;
+    const i = regionAt(x, y);
+    if (i >= 0 && !filled[i] && (STERN.wischAlleFarben || R[i].c === sel)) fillRegion(i, x, y);
+  }
+}
+
+// Offenes Feld der gewaehlten Farbe, das der Mitte des Ausschnitts am naechsten liegt
+function naechstesOffenes() {
+  const cx = (cw / 2 - tx) / s, cy = (ch / 2 - ty) / s;
+  let best = -1, bd = 1e18;
+  for (let i = 0; i < N; i++) if (!filled[i] && R[i].c === sel) { const d = (R[i].x - cx) ** 2 + (R[i].y - cy) ** 2; if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+// Ist von dem Feld etwas zu sehen? Ein schmaler Rand des Ausschnitts zaehlt nicht mit.
+function istSichtbar(r) {
+  const m = 12 / s, x0 = -tx / s + m, y0 = -ty / s + m, x1 = (cw - tx) / s - m, y1 = (ch - ty) / s - m;
+  if (r.x > x0 && r.x < x1 && r.y > y0 && r.y < y1) return true;
+  const ax = Math.max(x0, r.b[0]), ay = Math.max(y0, r.b[1]), bx = Math.min(x1, r.b[2]), by = Math.min(y1, r.b[3]);
+  if (ax >= bx || ay >= by) return false;
+  for (let u = .5; u < 6; u++) for (let v = .5; v < 6; v++)
+    if (hctx.isPointInPath(r.path, ax + (bx - ax) * u / 6, ay + (by - ay) * v / 6, 'evenodd')) return true;
+  return false;
+}
+// Pfeil am Rand, wenn kein offenes Feld der Farbe zu sehen ist
+function pruefePfeil() {
+  const p = $('pfeil'), i = naechstesOffenes();
+  p.hidden = i < 0 || R.some((r, j) => !filled[j] && r.c === sel && istSichtbar(r));
+  if (p.hidden) return;
+  const dx = R[i].x * s + tx - cw / 2, dy = R[i].y * s + ty - ch / 2;
+  // unten mehr Abstand, damit der Pfeil nicht auf den Knoepfen liegt
+  const k = Math.min((cw / 2 - 30) / Math.abs(dx), Math.max(10, ch / 2 - (dy > 0 ? 84 : 30)) / Math.abs(dy));
+  p.style.setProperty('--c', PAL[sel]);
+  p.style.transform = `translate(${cw / 2 + dx * k}px, ${ch / 2 + dy * k}px)`;
+  p.firstElementChild.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  p.setAttribute('aria-label', `Zum nächsten offenen Feld der Farbe ${sel + 1}`);
+}
+function findNext() {
+  if (count === N) return;
+  if (doneC[sel] === total[sel]) { for (let k = 1; k <= PAL.length; k++) { const c = (sel + k) % PAL.length; if (doneC[c] < total[c]) { select(c); break; } } }
+  const best = naechstesOffenes();
+  if (best < 0) return;
+  const r = R[best], ns = Math.max(sFit * 1.6, Math.min(sMax, Math.max(s, 26 / r.r)));
+  animateTo({ s: ns, tx: cw / 2 - r.x * ns, ty: ch / 2 - r.y * ns });
+  spaeter(() => addAnim({ type: 'pulse', i: best, dur: 1400 }), 300);
+}
+let fertigT = 0;
+function finish() {
+  powerupWeg();
+  $('doneTxt').textContent = `Alle ${N} Felder sind ausgemalt. So sieht das Foto dazu aus.`;
+  fertigT = spaeter(() => {
+    animateTo(fitTarget(), 600);
+    $('done').hidden = false; document.querySelector('.fab').hidden = true;
+    photoTarget = 1; $('photoBtn').textContent = 'Gemälde ansehen';
+    zeigeMoment(true);
+    if (!ovRaf) ovRaf = requestAnimationFrame(tickOverlay);
+  }, 650);
+}
+// Die Zeile zum Foto, wenn es eine gibt, solange das Foto zu sehen ist
+function zeigeMoment(an) {
+  const el = $('moment'), zeile = an ? spielstand.bilder().find(b => b.id === bildId).moment : '';
+  if (zeile) el.textContent = zeile;   // nur als Text, nie als HTML
+  el.classList.toggle('an', !!zeile);
+  $('erfolg').style.bottom = zeile ? Math.max(66, el.offsetHeight + 20) + 'px' : '';   // eine Karte steht darueber
+}
+function reset() {
+  powerupWeg(); stoppe(fertigT);
+  filled.fill(0); count = 0; doneC.fill(0); anims = [];
+  photoTarget = 0; photoAlpha = 0; $('done').hidden = true; document.querySelector('.fab').hidden = false;
+  zeigeMoment(false);
+  funkelnWeg();
+  baseDirty = true;
+  for (let c = 0; c < PAL.length; c++) updateChip(c);
+  updateProgress(); select(0); animateTo(fitTarget()); save();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (topfWirkt()) return document.hidden ? topfAnhalten() : topfWeiter();
+  if (document.hidden) powerupAbschliessen();
+  else zeigeNachgeholtes();
+});
+// Nach dem Block darueber: Dann hat ein Helfer seine restlichen Felder schon gemalt
+document.addEventListener('visibilitychange', () => { if (document.hidden) legeVorschau(); });
+addEventListener('pagehide', legeVorschau);
+
+/* ---------- Finger und Maus ---------- */
+const pts = new Map();
+let tap = null, lpT = 0, pinch = null, vx = 0, vy = 0, lastMove = 0, inertia = 0, panned = false;
+const pos = e => { const b = stage.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+function stopInertia() { cancelAnimationFrame(inertia); inertia = 0; }
+function cancelTap() { tap = null; clearTimeout(lpT); }
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  cv.setPointerCapture(e.pointerId);
+  stopInertia(); cancelAnimationFrame(viewAnim); beruehrt();
+  if (e.isPrimary) pts.clear();   // falls das Geraet ein Abheben verschluckt hat
+  const p = pos(e); pts.set(e.pointerId, p);
+  if (wischt) {   // Stern wirkt: ein Finger malt, er verschiebt und waehlt nichts
+    cancelTap(); pinch = null; panned = false;
+    for (const q of pts.values()) { q.gesperrt = true; q.malt = false; }   // gemalt wird nur mit einem allein
+    if (pts.size === 1) { p.malt = true; wische(p.x, p.y, p.x, p.y); }
+    return;
+  }
+  if (pts.size === 1) {
+    tap = { x: p.x, y: p.y, id: e.pointerId }; panned = false; vx = vy = 0;
+    clearTimeout(lpT);
+    lpT = setTimeout(() => { if (tap) { const t = tap; tap = null; doLongPress(t.x, t.y); } }, 430);
+  } else { cancelTap(); pinch = null; }
+});
+cv.addEventListener('pointermove', e => {
+  const p = pts.get(e.pointerId); if (!p) return;
+  const q = pos(e), dx = q.x - p.x, dy = q.y - p.y; p.x = q.x; p.y = q.y;
+  if (pts.size === 1) {
+    // Ein Finger aus dem Wischmodus verschiebt auch nach dessen Ende nichts, bis er abgehoben wird
+    if (p.gesperrt) { if (p.malt && wischt) wische(q.x - dx, q.y - dy, q.x, q.y); return; }
+    if (tap && Math.hypot(q.x - tap.x, q.y - tap.y) > 8) cancelTap();
+    if (!tap) {
+      beruehrt();
+      tx += dx; ty += dy; clampView(); panned = true;
+      const now = performance.now(), dt = Math.max(1, now - lastMove); lastMove = now;
+      vx = vx * .5 + dx / dt * .5; vy = vy * .5 + dy / dt * .5;
+      invalidate(true);
+    }
+  } else if (pts.size === 2) {
+    const [a, b] = [...pts.values()], cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    if (pinch) { beruehrt(); zoomAt(pinch.cx, pinch.cy, d / pinch.d); tx += cx - pinch.cx; ty += cy - pinch.cy; clampView(); invalidate(true); }
+    pinch = { cx, cy, d };
+  }
+});
+function up(e) {
+  if (!pts.has(e.pointerId)) return;
+  const wasTap = tap && tap.id === e.pointerId && e.type === 'pointerup', t = tap;
+  pts.delete(e.pointerId); pinch = null; cancelTap();
+  if (wasTap) return doTap(t.x, t.y);
+  if (pts.size === 0 && panned && performance.now() - lastMove < 70 && Math.hypot(vx, vy) > .25) {
+    let last = performance.now();
+    const glide = now => {
+      const dt = Math.min(32, now - last); last = now;
+      tx += vx * dt; ty += vy * dt; clampView();
+      const k = Math.pow(.994, dt); vx *= k; vy *= k;
+      invalidate(true);
+      inertia = Math.hypot(vx, vy) > .03 ? requestAnimationFrame(glide) : 0;
+    };
+    inertia = requestAnimationFrame(glide);
+  }
+}
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); beruehrt(); const p = pos(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0022))); clampView(); invalidate(true); }, { passive: false });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault());
+
+function zeigeTonKnopf() {
+  const b = $('tonBtn');
+  b.classList.toggle('aus', !ton.istAn());
+  b.setAttribute('aria-label', ton.istAn() ? 'Ton aus' : 'Ton an');
+}
+$('tonBtn').onclick = () => { if (spielstand?.gesperrt()) return; ton.schalten(!ton.istAn()); zeigeTonKnopf(); };
+zeigeTonKnopf();
+$('pfeil').onclick = () => { beruehrt(); findNext(); };
+$('powerup').onclick = e => {
+  if (!pu || pu.wirkt) return;
+  const art = pu.art;
+  const b = e.currentTarget.getBoundingClientRect(), m = pos({ clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 });
+  powerupAn(art, m);
+  if (!wenigBewegung.matches) addAnim({ type: 'platzen', ...m, farben: FARBTON[art].funken, dur: 750 });
+  navigator.vibrate?.([20, 30, 40]);
+};
+$('fitBtn').onclick = () => { if (D) { beruehrt(); animateTo(fitTarget()); } };
+$('findBtn').onclick = () => { beruehrt(); findNext(); };
+// Nach dem Fertigmalen geht es zurueck zur Auswahl. Ein fertiges Bild malt man nicht gleich noch einmal (E-082);
+// "Bild neu anfangen" bleibt in der Uebersicht
+$('weiterBtn').onclick = () => zurStart();
+$('photoBtn').onclick = () => { photoTarget = photoTarget ? 0 : 1; $('photoBtn').textContent = photoTarget ? 'Gemälde ansehen' : 'Foto ansehen'; zeigeMoment(!!photoTarget); if (!ovRaf) ovRaf = requestAnimationFrame(tickOverlay); };
+let armT = 0;
+// "Neu anfangen" loescht nur das Bild, nie das Profil. Der erste Tipp fragt nach.
+function sichereNeuAnfangen(an) {
+  const b = $('resetBtn');
+  clearTimeout(armT);
+  b.classList.toggle('arm', an);
+  b.textContent = an ? 'Alles löschen?' : 'Bild neu anfangen';
+  if (an) armT = setTimeout(() => sichereNeuAnfangen(false), 3000);
+}
+$('resetBtn').onclick = e => {
+  if (!D) return;
+  if (!e.currentTarget.classList.contains('arm')) return sichereNeuAnfangen(true);
+  reset(); schliesseUebersicht();
+};
+$('uebZu').onclick = schliesseUebersicht;
+addEventListener('keydown', e => { if (e.key === 'Escape') schliesseUebersicht(); });
+
+$('levelBtn').onclick = () => $('uebersicht').hidden ? oeffneUebersicht() : schliesseUebersicht();
+// Vom Malen aus ersetzt das Museum den Eintrag im Verlauf, damit Zurueck zur Hauptseite fuehrt
+$('uebMuseum').onclick = () => {
+  const malt = !$('seiteMalen').hidden;
+  schliesseUebersicht();
+  if (malt) location.replace('#museum'); else gehe('museum');
+};
+new ResizeObserver(resize).observe(stage);
+
+/* ---------- Bild oeffnen und schliessen ---------- */
+// Raeumt alles weg, was zum offenen Bild gehoert. Serie, Power-up-Zaehler und Profil gelten weiter.
+function schliesseBild() {
+  lauf++;
+  powerupAbschliessen();   // zuerst: Ein Helfer malt und speichert noch seine restlichen Felder
+  legeVorschau();
+  nachzuholen = null;
+  cancelTap(); stopInertia(); pts.clear(); pinch = null; panned = false;
+  cancelAnimationFrame(viewAnim); cancelAnimationFrame(rafId); cancelAnimationFrame(ovRaf); rafId = ovRaf = 0;
+  for (const t of zeitgeber) clearTimeout(t);
+  zeitgeber.clear();
+  anims = []; fastPending = false; photo = null; photoAlpha = photoTarget = 0;
+  zeigeMoment(false); $('moment').textContent = '';
+  erfolgSchlange.length = 0; erfolgLaeuft = false;
+  vergissEp(); funkelnWeg(); sichereNeuAnfangen(false); uebertragen?.schliesse();
+  document.querySelectorAll('.topfmuenze').forEach(m => m.remove());
+  if (base) base.width = base.height = 0;   // gibt den Speicher sofort frei (iPhone)
+  D = base = bctx = bildId = null; baseDirty = true; kennung = '';
+  R = []; PAL = []; RANDTON = []; order = []; total = []; doneC = []; filled = new Uint8Array(0);
+  W = H = N = count = sel = cw = ch = 0; wahlArt = 'palette';
+  for (const c of [cv, ov]) c.width = c.height = 0;
+  $('chips').replaceChildren();
+  $('barFill').style.width = '0'; $('pct').innerHTML = '<b>0 %</b>'; $('curTxt').textContent = ''; $('curDot').style.background = '';
+  for (const id of ['pfeil', 'done', 'uebersicht', 'levelauf']) $(id).hidden = true;
+  document.querySelector('.fab').hidden = false;
+  $('toast').classList.remove('on'); $('erfolg').classList.remove('an');
+}
+async function oeffneBild(id) {
+  schliesseBild();
+  const nr = lauf;
+  $('titel').textContent = spielstand.bilder().find(b => b.id === id).titel;
+  $('msg').textContent = 'Bild wird geladen …'; $('msg').hidden = false;
+  zeigeLevel();
+  let daten;
+  try {
+    daten = await json(`bilder/${id}/bild.json`);
+  } catch (e) {
+    if (nr === lauf) $('msg').textContent = 'Das Bild konnte nicht geladen werden. Bitte die Seite neu laden.';
+    return;
+  }
+  if (nr !== lauf) return;   // inzwischen geschlossen oder ein anderes geoeffnet
+  D = daten; bildId = id;
+  ({ w: W, h: H, palette: PAL, regions: R } = D); N = R.length; kennung = D.id || N + 'x' + W;
+  RANDTON = PAL.map(randFarbe);
+  for (const r of R) r.path = buildPath(r.p);
+  order = R.map((_, i) => i).sort((a, b) => R[a].c - R[b].c);
+  total = PAL.map(() => 0); doneC = PAL.map(() => 0); for (const r of R) total[r.c]++;
+  filled = new Uint8Array(N);
+  const st = spielstand.malstand(kennung);
+  if (st && st.bits.length === N) { for (let i = 0; i < N; i++) if (st.bits[i] === '1') { filled[i] = 1; count++; doneC[R[i].c]++; } sel = Math.min(PAL.length - 1, st.sel | 0); }
+  bs = Math.min(1.25, 2200 / H, 1500 / W);
+  base = document.createElement('canvas'); base.width = Math.round(W * bs); base.height = Math.round(H * bs); bctx = base.getContext('2d');
+  const chips = $('chips');
+  PAL.forEach((col, c) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.id = 'chip' + c; b.setAttribute('aria-pressed', 'false');
+    b.style.setProperty('--c', col); b.style.setProperty('--t', lum(col) > .58 ? '#1c2230' : '#fff');
+    b.innerHTML = `<span class="ring"><span class="dot">${c + 1}</span></span><small></small>`;
+    b.onclick = () => select(c, false);
+    chips.append(b);
+  });
+  for (let c = 0; c < PAL.length; c++) updateChip(c);
+  if (doneC[sel] === total[sel]) for (let c = 0; c < PAL.length; c++) if (doneC[c] < total[c]) { sel = c; break; }
+  spielstand.merkeBild(id, kennung);
+  meldeNeues({ erfolge: spielstand.pruefeErfolge(count / N) }, true);
+  $('msg').hidden = true;
+  resize();
+  // Bewusst mit art 'palette': Beim Oeffnen gilt die gespeicherte Auswahl als in der Palette gewaehlt,
+  // auch wenn sie zuletzt durch langes Druecken kam. Wie gewaehlt wurde, wird nicht gespeichert.
+  select(sel); updateProgress();
+  const foto = new Image();
+  foto.onload = () => { if (photo === foto) drawOverlay(); };
+  url(`bilder/${id}/foto.jpg`).then(adresse => { foto.src = adresse; }, () => {});
+  photo = foto;
+  if (count === N) finish();
+  else if (!count) toast('Tippen malt aus · lang drücken wählt die Farbe · zwei Finger zoomen', 4200);
+}
+
+/* ---------- Seiten ---------- */
+// #start, #malen und #museum. So fuehrt auch die Zurueck-Geste des Handys zur Hauptseite.
+let zurueckMoeglich = false;   // wurde die Seite ueber den Verlauf erreicht?
+function zeigeSeite(name) {
+  const id = spielstand.zuletzt();
+  const malen = name === 'malen' && spielstand.bilder().some(b => b.id === id && b.frei);
+  const imMuseum = name === 'museum';
+  hauptseite.verlasse(); museum.verlasse();
+  $('seiteMalen').hidden = !malen;
+  $('seiteStart').hidden = malen || imMuseum;
+  $('seiteMuseum').hidden = !imMuseum;
+  if (malen) oeffneBild(id);
+  else { schliesseBild(); (imMuseum ? museum : hauptseite).zeichne(); }
+}
+function gehe(name) {
+  if (location.hash !== '#' + name) { location.hash = name; return; }
+  zurueckMoeglich = false;   // nach einem Neuladen steht der Name schon da, dann kommt kein hashchange
+  zeigeSeite(name);
+}
+const zurStart = () => zurueckMoeglich ? history.back() : gehe('start');
+// Ein Link mit "#stand=…" oder "#paket=…" ist keine Seite: Der Teil kommt sofort aus der Adresse, sein Inhalt wird
+// zurueckgegeben
+function nimmLinkAusAdresse(statt) {
+  const teile = /^#(stand|paket)=(.*)$/s.exec(location.hash);
+  if (!teile) return null;
+  try { history.replaceState(null, '', location.pathname + location.search + statt); } catch (e) {}
+  return { art: teile[1], roh: teile[2] };
+}
+// Ein Spielstand wird erst nach Rueckfrage uebernommen, ein Paket gleich geoeffnet. Was dabei herauskam, zeigt
+// der Abschnitt zum Uebertragen (ausPaketLink).
+async function folgeLink(link) {
+  if (!link) return;
+  if (link.art === 'stand') return uebertragen.ausLink(link.roh);
+  const ergebnis = await spielstand.oeffnePaket('#paket=' + link.roh);
+  uebertragen.ausPaketLink?.(ergebnis);
+}
+$('zurueckBtn').onclick = zurStart;
+
+/* ---------- Speichern ---------- */
+// Hinweis ueber der ganzen Seite. Ohne Dauer bleibt er stehen, bis man ihn wegtippt, und geht dann vor.
+let meldungT = 0;
+function meldung(text, dauer = 0) {
+  const el = $('meldung'), knopf = el.lastElementChild;
+  if (dauer && !el.hidden && !knopf.hidden) return;
+  clearTimeout(meldungT);
+  el.firstElementChild.textContent = text;
+  knopf.hidden = !!dauer;
+  el.hidden = false;
+  if (dauer) meldungT = setTimeout(() => { el.hidden = true; }, dauer);
+}
+$('meldung').lastElementChild.onclick = () => { $('meldung').hidden = true; };
+// Ein anderer Tab hat inzwischen gespeichert: Dieser hier schliesst sein Bild, ohne zu speichern, und liest neu.
+// Erst nach dem laufenden Ereignis, mitten in fillRegion darf nichts weggeraeumt werden.
+function uebernimmNeuenStand() {
+  setTimeout(async () => {
+    schliesseBild();
+    await spielstand.neuLaden();
+    zeigeSeite('start');
+    if (location.hash && location.hash !== '#start') zurStart();
+    meldung(MELDUNGEN.neuerStand, MELDUNGEN.neuerStandDauer);
+  });
+}
+
+/* ---------- Start ---------- */
+// Beim Start erscheint immer die Hauptseite. hot: Stand aus dem Nachladen der Seite beim Veroeffentlichen.
+async function start(hot) {
+  const link = nimmLinkAusAdresse('');
+  let speicher = null;
+  try { speicher = localStorage; } catch (e) {}
+  spielstand = erzeugeSpielstand({ speicher, navigiere: gehe, vorrat: hot.speicher });
+  spielstand.beiSpeicherfehler(() => meldung(MELDUNGEN.nichtGespeichert));
+  try {
+    await spielstand.starte();
+  } catch (e) {
+    console.error(e);
+    $('seiteStart').textContent = 'Die Bilder konnten nicht geladen werden. Bitte die Seite neu laden.';
+    return;
+  }
+  hauptseite = zeigeHauptseite($('seiteStart'), spielstand, { uebersicht: oeffneUebersicht, museum: () => gehe('museum'), tonGeaendert: zeigeTonKnopf });
+  uebertragen = baueUebertragen($('uebersicht'), spielstand);
+  museum = zeigeMuseum($('seiteMuseum'), spielstand, { zurueck: zurStart });
+  // Nach einem Neuladen steht vielleicht noch #malen da: Der Verlauf soll zur gezeigten Hauptseite passen
+  try { if (location.hash && location.hash !== '#start') history.replaceState(null, '', '#start'); } catch (e) {}
+  hauptseite.zeichne();
+  addEventListener('hashchange', () => {
+    const neu = nimmLinkAusAdresse('#start');   // Link in einem schon offenen Tab
+    zurueckMoeglich = true;
+    zeigeSeite(location.hash.slice(1));
+    folgeLink(neu);
+  });
+  folgeLink(link);
+  spielstand.beiVeraltet(uebernimmNeuenStand);
+  // Speichert ein anderer Tab, meldet das storage-Ereignis es sofort. Ein eingefrorener Tab prueft beim Zurueckkommen.
+  addEventListener('storage', () => spielstand.pruefe());
+  addEventListener('pageshow', () => spielstand.pruefe());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) spielstand.pruefe(); });
+  window.claude?.hot?.snapshot?.(() => ({ speicher: spielstand.schnappschuss() }));
+  window.__mnz = { spielstand, neuAnfangen: reset, stern: () => zeigePowerup('stern'), sternAn: () => powerupAn('stern'), powerup: zeigePowerup, powerupAn,
+    aktiv: () => pu && { art: pu.art, wirkt: pu.wirkt }, ansicht: () => ({ s, tx, ty }), fillAll(n = N) { for (let i = 0; i < N && count < n; i++) if (!filled[i]) { filled[i] = 1; count++; doneC[R[i].c]++; } baseDirty = true; for (let c = 0; c < PAL.length; c++) updateChip(c); updateProgress(); invalidate(false); if (count === N) finish(); } };
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(d => start(d || {})) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{"format":1,
+"stand":"c537422110aaffb5",
+"anfang":["031","032","017"],
+"pakete":[
+ {"id":"kroki","datei":"pakete/kroki.json"},
+ {"id":"tiere","datei":"pakete/tiere.json"},
+ {"id":"fantasie","datei":"pakete/fantasie.json"},
+ {"id":"muster","datei":"pakete/muster.json"},
+ {"id":"p1","datei":"pakete/p1/paket.bin","verschlossen":true}
+]}
