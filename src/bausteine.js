@@ -241,42 +241,17 @@ const paketInhalt = r => el('div', 'paket-inhalt', '', [
   el('span', '', r.bilder === 1 ? P.einBild : P.bilder.replace('{n}', r.bilder))
 ]);
 
-// Das Fenster nach dem Oeffnen: "Paket geoeffnet" oder der passende Satz. mitCode: wer ueber den Link kam, kann den
-// Code fuer die App auf dem Home-Bildschirm kopieren. Er kommt allein aus paketCode() und steht nur da, wenn das
-// Kopieren nicht klappt. zu() nach dem Schliessen. Liefert { schliesse }
-export function paketFenster(spielstand, r, { knopfText = T.allesKlar, mitCode = false, zu = () => {} } = {}) {
+// Das Fenster nach dem Oeffnen: "Paket geoeffnet" oder der passende Satz. Die App zeigt den Paket-Code nirgends und
+// gibt ihn nicht wieder heraus (Wunsch des Stakeholders): Wer ihn braucht, hat ihn aus der Nachricht, mit der er kam.
+// zu() nach dem Schliessen. Liefert { schliesse }
+export function paketFenster(spielstand, r, { knopfText = T.allesKlar, zu = () => {} } = {}) {
   let huelle = null;
   const schliesse = () => { huelle?.remove(); huelle = null; };
   const fertig = () => { schliesse(); zu(); };
-  const inhalt = [], knoepfe = [];
-  const code = r.ok && mitCode ? spielstand.paketCode() : null;
-  if (r.ok) inhalt.push(paketInhalt(r));
-  else inhalt.push(el('p', 'fehlertext', P.gruende[r.grund] ?? P.gruende.unlesbar));
-  const weiter = knopf(code ? 'pille frage-nein' : 'haupt frage-ja', knopfText, fertig);
-  knoepfe.push(weiter);
-  if (code) {
-    const meldung = meldezeile('meldetext', 'status'), feld = textfeld(T.codeFeld, true);
-    feld.hidden = true;
-    const kopieren = knopf('haupt frage-ja code-kopieren', T.codeKopieren, async () => {
-      try {
-        await navigator.clipboard.writeText(code);
-      } catch (e) {
-        feld.value = code;
-        feld.hidden = false;
-        feld.select();
-        feld.setSelectionRange(0, code.length);
-        meldung.textContent = T.vonHand;
-        return;
-      }
-      meldung.textContent = '';
-      kopieren.textContent = T.kopiert;
-    });
-    kopieren.setAttribute('aria-live', 'polite');
-    inhalt.push(el('p', '', P.fuerDieApp), feld, meldung);
-    knoepfe.push(kopieren);
-  }
-  huelle = fenster('frage-paket', r.ok ? P.geoeffnet : P.nichtGeoeffnet, inhalt, knoepfe, fertig);
-  knoepfe.at(-1).focus({ preventScroll: true });
+  const inhalt = [r.ok ? paketInhalt(r) : el('p', 'fehlertext', P.gruende[r.grund] ?? P.gruende.unlesbar)];
+  const weiter = knopf('haupt frage-ja', knopfText, fertig);
+  huelle = fenster('frage-paket', r.ok ? P.geoeffnet : P.nichtGeoeffnet, inhalt, [weiter], fertig);
+  weiter.focus({ preventScroll: true });
   return { schliesse };
 }
 
@@ -466,7 +441,7 @@ export function baueUebertragen(wurzel, spielstand) {
   }
   function ausPaketLink(ergebnis) {
     ergebnisFenster?.schliesse();
-    ergebnisFenster = paketFenster(spielstand, ergebnis, { mitCode: true });
+    ergebnisFenster = paketFenster(spielstand, ergebnis);
   }
   function schliesseLink() {
     linkFenster?.remove();

@@ -354,7 +354,6 @@ export const PAKET_TEXTE = {
   einBild: '1 Bild',
   bilder: '{n} Bilder',
   ansehen: 'Bilder ansehen',
-  fuerDieApp: 'Spielst du über das Symbol auf dem Home-Bildschirm? Die App dort braucht den Code eigens. Kopiere ihn und füge ihn dort ein.',
   neuDa: 'Neue Bilder sind da!',
   neuDaTun: 'Ansehen',
   neuLadenText: 'Es gibt Neues zum Malen.',
